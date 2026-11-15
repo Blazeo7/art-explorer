@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.env
+
+# Build and test
+.pytest_cache/
+
+# IDEs
+.vscode/
+.idea/
+
+# Data science outputs
+.ipynb_checkpoints/
+*.csv
+*.parquet
+*.h5
+*.hdf5
+
+# PyQt generated files
+*.ui~
+*_rc.py

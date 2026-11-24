@@ -55,9 +55,14 @@ class TestControlFlow:
         with pytest.raises(RuntimeError):
             engine.step()
 
-    def test_start_with_empty_dataset_raises(self, engine):
+    def test_start_with_empty_dataset_is_completed(self, engine):
+        engine.start([])
+        assert engine.state.status == ExecutionStatus.COMPLETED
+        assert engine.step() is None
+
+    def test_start_with_mixed_dimensions_raises(self, engine):
         with pytest.raises(ValueError):
-            engine.start([])
+            engine.start([[0.1, 0.2], [0.3]])
 
     def test_start_sets_ready_and_initial_snapshot(self, engine):
         engine.start(DATASET)
@@ -139,7 +144,8 @@ class TestStepBack:
         assert engine.state.step_number == 1
         assert engine.state.last_event == e1
         assert engine.state.status == ExecutionStatus.PAUSED
-        assert len(engine.history) == 2
+        assert engine.position == 1
+        assert len(engine.history) == 3, "the undone step stays recorded"
 
     def test_step_back_to_initial_state(self, engine):
         engine.start(DATASET)
@@ -218,3 +224,108 @@ class TestAlgorithmAgnostic:
         engine.step_back()
         assert alg.get_state()["count"] == 2
         assert engine.state.input_index == 1
+
+
+class TestTimeTravel:
+    def test_step_after_step_back_replays_recorded_event(self, engine):
+        engine.start(DATASET)
+        engine.run_to_completion()
+        recorded = len(engine.history)
+        engine.seek(3)
+        event = engine.step()
+        assert event == engine.history.get(4).event
+        assert engine.position == 4
+        assert len(engine.history) == recorded
+
+    def test_seek_restores_state_and_status(self, engine):
+        engine.start(DATASET)
+        engine.run_to_completion()
+        engine.seek(2)
+        assert engine.state.step_number == 2
+        assert engine.state.status == ExecutionStatus.PAUSED
+        assert len(engine.algorithm.categories) == 1
+        engine.seek(0)
+        assert engine.state.status == ExecutionStatus.READY
+        engine.seek(engine.latest_step)
+        assert engine.state.status == ExecutionStatus.COMPLETED
+
+    def test_seek_out_of_range_raises(self, engine):
+        engine.start(DATASET)
+        with pytest.raises(IndexError):
+            engine.seek(1)
+
+    def test_events_are_up_to_position(self, engine):
+        engine.start(DATASET)
+        produced = engine.run_to_completion()
+        engine.seek(3)
+        assert engine.events == produced[:3]
+
+    def test_discard_future(self, engine):
+        engine.start(DATASET)
+        engine.run_to_completion()
+        engine.seek(2)
+        engine.discard_future()
+        assert engine.latest_step == 2
+
+    def test_inputs_completed(self, engine):
+        engine.start(DATASET)
+        assert engine.inputs_completed == 0
+        engine.run_until_input_complete()
+        assert engine.inputs_completed == 1
+        engine.step()
+        assert engine.inputs_completed == 1
+        engine.run_to_completion()
+        assert engine.inputs_completed == 3
+
+
+class TestDatasetEdits:
+    def test_add_sample_resumes_completed_run(self, engine):
+        engine.start(DATASET)
+        engine.run_to_completion()
+        index = engine.add_sample([0.21, 0.79])
+        assert index == 3
+        assert engine.state.status == ExecutionStatus.PAUSED
+        events = engine.run_to_completion()
+        assert {e.input_index for e in events} == {3}
+        assert engine.state.status == ExecutionStatus.COMPLETED
+
+    def test_add_sample_dimension_mismatch(self, engine):
+        engine.start(DATASET)
+        with pytest.raises(ValueError):
+            engine.add_sample([0.1, 0.2, 0.3])
+
+    def test_add_sample_to_empty_dataset(self, engine):
+        engine.start([])
+        engine.add_sample([0.5, 0.5])
+        assert engine.state.status == ExecutionStatus.READY
+        assert len(engine.run_to_completion()) == 2
+
+    def test_remove_unprocessed_sample_keeps_history(self, engine):
+        engine.start(DATASET)
+        engine.run_until_input_complete()
+        engine.remove_sample(2)
+        assert engine.n_samples == 2
+        assert engine.position == 2
+        engine.run_to_completion()
+        assert engine.inputs_completed == 2
+
+    def test_remove_processed_sample_rewinds(self, engine):
+        engine.start(DATASET)
+        engine.run_to_completion()
+        engine.remove_sample(1)
+        # only the first input (2 events) survives
+        assert engine.position == 2
+        assert engine.latest_step == 2
+        assert engine.inputs_completed == 1
+        rest = engine.run_to_completion()
+        # former sample 2 ([0, 0]) is now index 1 and creates a new category
+        assert {e.input_index for e in rest} == {1}
+        assert len(engine.algorithm.categories) == 2
+
+    def test_remove_sample_ahead_of_position_drops_recorded_future(self, engine):
+        engine.start(DATASET)
+        engine.run_to_completion()
+        engine.seek(1)
+        engine.remove_sample(2)
+        assert engine.position == 1
+        assert engine.latest_step == 7  # inputs 0 and 1 stay recorded

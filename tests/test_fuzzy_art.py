@@ -194,3 +194,29 @@ class TestStateSnapshots:
     def test_restore_wrong_type_raises(self, alg):
         with pytest.raises(TypeError):
             alg.restore_state({"not": "a state"})
+
+
+class TestPredict:
+    def test_no_categories_predicts_new(self, alg):
+        assert alg.predict([[0.5, 0.5]]).tolist() == [-1]
+
+    def test_matches_learning_search(self, alg):
+        for x in ([0.2, 0.8], [0.8, 0.2], [0.25, 0.75]):
+            run_input(alg, x)
+        probe = np.array([[0.22, 0.78], [0.79, 0.21], [0.5, 0.5]])
+        expected = []
+        for x in probe:
+            trial = FuzzyART(alg.parameters)
+            trial.restore_state(alg.get_state())
+            events = run_input(trial, x)
+            created = events[-1].type == T.CATEGORY_CREATED
+            expected.append(-1 if created else events[-1].category_id)
+        assert alg.predict(probe).tolist() == expected
+
+    def test_predict_does_not_change_state(self, alg):
+        run_input(alg, [0.2, 0.8])
+        before = alg.get_state()
+        alg.predict(np.random.default_rng(0).uniform(size=(50, 2)))
+        after = alg.get_state()
+        assert len(after.categories) == len(before.categories)
+        np.testing.assert_array_equal(after.categories[0].weight, before.categories[0].weight)

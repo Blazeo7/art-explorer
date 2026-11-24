@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Any
+from typing import Any, List
 
+import numpy as np
+
+from art.core.category import Category
 from art.execution.events import Event
 
 
@@ -41,3 +44,25 @@ class BaseART(ABC):
     @abstractmethod
     def phase(self) -> str:
         """Name of the current algorithm phase."""
+
+    # ------------------------------------------------------- optional features
+
+    @property
+    def parameters(self) -> Any:
+        """The parameters passed to initialize(), or None."""
+        return None
+
+    @property
+    def categories(self) -> List[Category]:
+        """Copies of the committed categories, in creation order."""
+        return []
+
+    def predict(self, inputs: Any) -> np.ndarray:
+        """Classify inputs without learning.
+
+        Takes an (n, d) array of raw inputs and returns an int array of length n
+        holding the id of the category each input would resonate with, or -1 when
+        no committed category would accept it (a new category would be created).
+        Must not change the algorithm state.
+        """
+        raise NotImplementedError(f"{type(self).__name__} does not support prediction")

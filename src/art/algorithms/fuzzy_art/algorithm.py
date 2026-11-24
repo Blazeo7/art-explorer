@@ -126,6 +126,40 @@ class FuzzyART(BaseART):
     def categories(self) -> List[Category]:
         return [c.copy() for c in self._state.categories]
 
+    def predict(self, inputs: Any, chunk_size: int = 4096) -> np.ndarray:
+        """Category each input would resonate with (-1 = a new one would be created).
+
+        Equivalent to running the search (choice, vigilance, reset) without
+        learning: the winner is the category with the highest choice value among
+        those that pass the vigilance test.
+        """
+        p = self._require_parameters()
+        x = np.atleast_2d(np.asarray(inputs, dtype=float))
+        result = np.full(x.shape[0], -1, dtype=int)
+        categories = self._state.categories
+        if not categories or x.shape[0] == 0:
+            return result
+        validate_unit_range(x, "inputs")
+        coded = np.hstack([x, 1.0 - x]) if p.complement_coding else x
+        weights = np.stack([c.weight for c in categories])
+        if coded.shape[1] != weights.shape[1]:
+            raise ValueError(
+                f"Input dimension {coded.shape[1]} does not match category dimension {weights.shape[1]}"
+            )
+        ids = np.array([c.id for c in categories], dtype=int)
+        weight_norms = weights.sum(axis=1)
+        for start in range(0, coded.shape[0], chunk_size):
+            block = coded[start : start + chunk_size]
+            overlap = np.minimum(block[:, None, :], weights[None, :, :]).sum(axis=2)
+            choice = overlap / (p.alpha + weight_norms)
+            norms = block.sum(axis=1, keepdims=True)
+            match = np.divide(overlap, norms, out=np.ones_like(overlap), where=norms > 0.0)
+            choice = np.where(match >= p.rho, choice, -np.inf)
+            best = np.argmax(choice, axis=1)
+            accepted = np.isfinite(choice[np.arange(len(block)), best])
+            result[start : start + chunk_size] = np.where(accepted, ids[best], -1)
+        return result
+
     # -------------------------------------------------------------- transitions
 
     def _step_choice(self) -> Event:

@@ -216,3 +216,35 @@ def test_gaussian_regions_and_story(controller):
     assert "spread adapts" in view.algorithm.describe_event(view.selected_events[-1])
     assert controller.set_parameters({"rho": 0.5, "gamma": 0.02})
     assert controller.view().processed == 4
+
+
+def test_dual_vigilance_clusters(controller):
+    controller.set_dataset(Dataset(np.array([[0.2, 0.2], [0.35, 0.2], [0.9, 0.9]]), "dv"))
+    controller.set_algorithm("dual_vigilance_fuzzy_art")
+    assert controller.set_parameters({"rho": 0.95, "rho_lb": 0.8})
+    controller.run_to_end()
+    view = controller.view()
+    # point 2 is too far for C0 but close to its cluster → new box C1 in cluster 0; point 3 starts cluster 1
+    assert view.assignments == {0: 0, 1: 1, 2: 2}
+    assert view.cluster_of == {0: 0, 1: 0, 2: 1}
+    assert view.color_index(1) == view.color_index(0) != view.color_index(2)
+    assert view.category_name(1) == "C1 (cluster A)"
+    controller.select_sample(1)
+    story = controller.view().algorithm.decision_story(controller.view().selected_events)
+    assert any("added to cluster A" in line.text for line in story)
+
+
+def test_dual_vigilance_lower_clamped_to_upper(controller):
+    controller.set_algorithm("dual_vigilance_fuzzy_art")
+    assert controller.set_parameters({"rho": 0.7})
+    values = controller.view().parameter_values
+    assert values["rho"] == 0.7 and values["rho_lb"] == 0.7
+    assert not controller.errors
+
+
+def test_plain_algorithms_have_no_clusters(controller):
+    controller.run_to_end()
+    view = controller.view()
+    assert not view.has_clusters
+    assert view.color_index(1) == 1
+    assert view.category_name(1) == "C1"

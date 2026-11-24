@@ -108,7 +108,8 @@ class SamplePanel(BasePanel):
         decided_now = category is not None
 
         if decided_now:
-            self.category_label.setText(f"<b style='color:{category_hex(category)}'>C{category}</b>")
+            color = category_hex(view.color_index(category))
+            self.category_label.setText(f"<b style='color:{color}'>{view.category_name(category)}</b>")
         else:
             self.category_label.setText("<span style='color:#8a8a8a'>none yet</span>")
 

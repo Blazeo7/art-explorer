@@ -7,16 +7,23 @@ instance to `ALGORITHMS`. It then appears in the algorithm selector.
 """
 
 from gui.algorithms.base import AlgorithmAdapter, ParameterSpec, PhaseSpec, StoryLine
+from gui.algorithms.dual_vigilance_fuzzy_art import DualVigilanceFuzzyARTAdapter
 from gui.algorithms.fuzzy_art import FuzzyARTAdapter
 from gui.algorithms.gaussian_art import GaussianARTAdapter
 from gui.algorithms.hypersphere_art import HypersphereARTAdapter
 from gui.algorithms.search import SearchARTAdapter
 
-ALGORITHMS: tuple[AlgorithmAdapter, ...] = (FuzzyARTAdapter(), HypersphereARTAdapter(), GaussianARTAdapter())
+ALGORITHMS: tuple[AlgorithmAdapter, ...] = (
+    FuzzyARTAdapter(),
+    DualVigilanceFuzzyARTAdapter(),
+    HypersphereARTAdapter(),
+    GaussianARTAdapter(),
+)
 
 __all__ = [
     "ALGORITHMS",
     "AlgorithmAdapter",
+    "DualVigilanceFuzzyARTAdapter",
     "FuzzyARTAdapter",
     "GaussianARTAdapter",
     "HypersphereARTAdapter",

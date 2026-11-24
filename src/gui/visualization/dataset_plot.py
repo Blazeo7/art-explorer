@@ -255,7 +255,7 @@ class DatasetPlot(pg.PlotWidget):
         un = np.flatnonzero(ids < 0)
         pr = np.flatnonzero(ids >= 0)
         self._unprocessed.setData(x=xs[un], y=ys[un])
-        self._processed.setData(x=xs[pr], y=ys[pr], brush=[self._brush(int(c)) for c in ids[pr]])
+        self._processed.setData(x=xs[pr], y=ys[pr], brush=[self._brush(view.color_index(int(c))) for c in ids[pr]])
 
         self._ring(self._current, view.current_input, xs, ys)
         self._ring(self._selected, view.selected_sample, xs, ys)
@@ -287,7 +287,7 @@ class DatasetPlot(pg.PlotWidget):
         max_id = max(int(labels.max()), 0)
         table = np.zeros((max_id + 2, 4), dtype=np.ubyte)  # last row = "no category" (transparent)
         for cid in range(max_id + 1):
-            color = category_color(cid).lighter(115)
+            color = category_color(view.color_index(cid)).lighter(115)
             table[cid] = (color.red(), color.green(), color.blue(), 62)
         rgba = table[np.where(labels >= 0, labels, max_id + 1)]
         self._regions.setImage(rgba, autoLevels=False)
@@ -336,12 +336,12 @@ class DatasetPlot(pg.PlotWidget):
                 label.setPos(x0, y1)
             outline.setPath(path)
             outline.setPen(self._outline_pen(cat, view))
-            fill = category_color(cat.id)
+            fill = category_color(view.color_index(cat.id))
             fill.setAlpha(0 if view.regions is not None else 22)
             outline.setBrush(QBrush(fill))
             outline.setVisible(True)
             label.setText(f"C{cat.id}")
-            label.setColor(category_color(cat.id))
+            label.setColor(category_color(view.color_index(cat.id)))
             label.setVisible(True)
 
     @staticmethod
@@ -354,6 +354,6 @@ class DatasetPlot(pg.PlotWidget):
             if state != "resonant":
                 pen.setStyle(Qt.PenStyle.DashLine)
         else:
-            pen = QPen(category_color(cat.id), 1.4)
+            pen = QPen(category_color(view.color_index(cat.id)), 1.4)
         pen.setCosmetic(True)
         return pen

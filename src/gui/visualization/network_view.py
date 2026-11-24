@@ -135,7 +135,10 @@ class NetworkView(QGraphicsView):
             if selected is not None and cat.id != selected:
                 continue
             state = view.category_states.get(cat.id)
-            base = QColor(STATE_COLORS[state]) if state and selected is None else category_color(cat.id)
+            if state and selected is None:
+                base = QColor(STATE_COLORS[state])
+            else:
+                base = category_color(view.color_index(cat.id))
             emphasis = selected is not None or state is not None
             for i in f1_idx:
                 w = float(np.clip(cat.weight[i], 0.0, 1.0)) if i < len(cat.weight) else 0.0
@@ -169,11 +172,13 @@ class NetworkView(QGraphicsView):
                 pen = QPen(QColor("#202020"), 1.2)
             node = _CategoryNode(X2, f2_y[j], R + 2, cat.id, self._on_node)
             node.setPen(pen)
-            fill = category_color(cat.id)
+            fill = category_color(view.color_index(cat.id))
             if selected is not None and cat.id != selected:
                 fill.setAlpha(90)
             node.setBrush(QBrush(fill))
-            node.setToolTip(f"Category C{cat.id}: {cat.n_points} points\nClick to show only its connections")
+            node.setToolTip(
+                f"Category {view.category_name(cat.id)}: {cat.n_points} points\nClick to show only its connections"
+            )
             scene.addItem(node)
             self._label(f"C{cat.id}", X2 + R + 7, f2_y[j], bold=cat.id == selected)
             note = view.category_notes.get(cat.id)

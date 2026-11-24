@@ -78,6 +78,10 @@ class AlgorithmAdapter(ABC):
     def default_values(self) -> Dict[str, Any]:
         return {p.key: p.default for p in self.parameters}
 
+    def normalize_values(self, values: Mapping[str, Any]) -> Dict[str, Any]:
+        """Fix up editor values before they are applied (e.g. keep dependent parameters consistent)."""
+        return dict(values)
+
     # ---------------------------------------------------------- event meaning
 
     @abstractmethod

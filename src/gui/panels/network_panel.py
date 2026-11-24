@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from html import escape
+
 from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtWidgets import QLabel
 
@@ -49,7 +51,7 @@ class NetworkPanel(BasePanel):
         else:
             color = TONE_COLORS.get(adapter.event_tone(event), TONE_COLORS["neutral"])
             text = (f"<span style='color:#8a8a8a'>Point #{event.input_index + 1}:</span> "
-                    f"<span style='color:{color}'>{adapter.describe_event(event)}</span>")
+                    f"<span style='color:{color}'>{escape(adapter.describe_event(event))}</span>")
         self.now_label.setText(text)
         self.now_label.setToolTip(adapter.event_details(event) if event is not None else "")
 
@@ -57,8 +59,10 @@ class NetworkPanel(BasePanel):
 
         cat = next((c for c in view.categories if c.id == view.selected_category), None)
         if cat is None:
-            self.details_label.setText(f"{len(view.categories)} categories · click one to see only its connections"
-                                       if view.categories else "")
+            n = len(view.categories)
+            noun = "category" if n == 1 else "categories"
+            self.details_label.setText(f"{n} {noun} · click one to see only its connections" if n else "")
         else:
             desc = adapter.describe_category(cat, view.dataset.n_dims)
-            self.details_label.setText(f"<span style='color:{category_hex(cat.id)}'>■</span> {desc}")
+            color = category_hex(view.color_index(cat.id))
+            self.details_label.setText(f"<span style='color:{color}'>■</span> {desc}")

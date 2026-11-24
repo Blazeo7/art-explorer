@@ -10,6 +10,7 @@ from art.execution.events import Event
 from gui.algorithms.base import AlgorithmAdapter
 from gui.models import ExecutionView
 from gui.panels.base_panel import BasePanel
+from gui.models import cluster_name
 from gui.visualization.palette import TONE_COLORS, category_hex
 
 _FUTURE = QColor("#4a4a4a")
@@ -45,6 +46,7 @@ class EventLogPanel(BasePanel):
         self._events: Tuple[Event, ...] = ()
         self._items: List[QTreeWidgetItem] = []  # index = step - 1
         self._headers: Dict[int, QTreeWidgetItem] = {}
+        self._clusters: Dict[int, int] = {}  # category id → cluster, from CATEGORY_CREATED events
         self._adapter: Optional[AlgorithmAdapter] = None
         self._dataset = None
         self._position = 0
@@ -67,6 +69,7 @@ class EventLogPanel(BasePanel):
             self.tree.clear()
             self._items.clear()
             self._headers.clear()
+            self._clusters.clear()
             self._events = ()
             self._current_item = None
             self._expanded_header = None
@@ -104,8 +107,10 @@ class EventLogPanel(BasePanel):
             header.setText(1, f"{coords}  …")
             header.setForeground(1, QBrush(QColor("#cfcfcf")))
         else:
-            header.setText(1, f"{coords}  →  C{category}")
-            header.setForeground(1, QBrush(QColor(category_hex(category))))
+            cluster = self._clusters.get(category)
+            name = f"C{category}" if cluster is None else f"C{category} (cluster {cluster_name(cluster)})"
+            header.setText(1, f"{coords}  →  {name}")
+            header.setForeground(1, QBrush(QColor(category_hex(category if cluster is None else cluster))))
 
     def _append(self, event: Event) -> None:
         adapter = self._adapter
@@ -119,6 +124,8 @@ class EventLogPanel(BasePanel):
         item.setForeground(1, QBrush(QColor(TONE_COLORS.get(adapter.event_tone(event), TONE_COLORS["neutral"]))))
         item.setForeground(0, QBrush(QColor("#8a8a8a")))
         self._items.append(item)
+        if event.type_name == "CATEGORY_CREATED" and event.data.get("cluster") is not None:
+            self._clusters[event.category_id] = int(event.data["cluster"])
         category = adapter.assignment(event)
         if category is not None:
             self._set_header_text(header, event.input_index, category)

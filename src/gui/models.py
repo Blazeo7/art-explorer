@@ -173,6 +173,17 @@ class CategoryView:
     weight: np.ndarray
     n_points: int = 0
     shape: Optional[CategoryShape] = None
+    cluster: Optional[int] = None  # set by algorithms that group categories into clusters
+
+
+def cluster_name(cluster: int) -> str:
+    """Letters for clusters (A, B, …, Z, AA, AB, …) so they are not confused with category numbers."""
+    name = ""
+    n = cluster + 1
+    while n:
+        n, r = divmod(n - 1, 26)
+        name = chr(ord("A") + r) + name
+    return name
 
 
 @dataclass
@@ -217,9 +228,23 @@ class ExecutionView:
     selected_record: Optional[InputRecord] = None
     selected_events: Tuple[Event, ...] = ()
     selected_category: Optional[int] = None
+    cluster_of: Dict[int, int] = field(default_factory=dict)  # category id → cluster, only when clustered
     running: bool = False
     can_play: bool = False
     can_step: bool = False
     can_back: bool = False
     can_reset: bool = False
     can_add_points: bool = True
+
+    @property
+    def has_clusters(self) -> bool:
+        return bool(self.cluster_of)
+
+    def color_index(self, category_id: int) -> int:
+        """Palette index for a category: its cluster when the algorithm clusters categories, else its id."""
+        return self.cluster_of.get(category_id, category_id)
+
+    def category_name(self, category_id: int) -> str:
+        """'C3', or 'C3 (cluster A)' for clustered algorithms."""
+        cluster = self.cluster_of.get(category_id)
+        return f"C{category_id}" if cluster is None else f"C{category_id} (cluster {cluster_name(cluster)})"

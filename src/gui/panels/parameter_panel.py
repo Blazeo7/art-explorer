@@ -8,8 +8,10 @@ from PyQt6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDoubleSpinBox,
+    QFrame,
     QGridLayout,
     QLabel,
+    QScrollArea,
     QSlider,
     QVBoxLayout,
     QWidget,
@@ -176,8 +178,18 @@ class ParameterPanel(BasePanel):
         self.body.addSpacing(4)
 
         self.form = ParameterForm()
-        self.body.addWidget(self.form)
-        self.body.addStretch(1)
+        holder = QWidget()
+        holder_layout = QVBoxLayout(holder)
+        holder_layout.setContentsMargins(0, 0, 4, 0)
+        holder_layout.addWidget(self.form)
+        holder_layout.addStretch(1)
+        scroll = QScrollArea()
+        scroll.setWidget(holder)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
+        self.body.addWidget(scroll, 1)
 
         self.combo.currentIndexChanged.connect(lambda _i: self.algorithm_selected.emit(self.combo.currentData()))
         self.form.values_changed.connect(self.parameters_changed)

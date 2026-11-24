@@ -71,7 +71,7 @@ class ApplicationController(QObject):
         self._emit_view()
 
     def set_parameters(self, values: Mapping[str, Any]) -> bool:
-        merged = {**self._values, **values}
+        merged = self._adapter.normalize_values({**self._values, **values})
         try:
             parameters = self._adapter.build_parameters(merged)
         except _ERRORS as exc:
@@ -366,6 +366,7 @@ class ApplicationController(QObject):
                 weight=np.asarray(c.weight, dtype=float),
                 n_points=counts.get(int(c.id), 0),
                 shape=adapter.category_shape(np.asarray(c.weight, dtype=float), n_dims, self._parameters),
+                cluster=getattr(c, "cluster", None),
             )
             for c in self._algorithm.categories
         )
@@ -413,6 +414,7 @@ class ApplicationController(QObject):
             selected_record=selected_record,
             selected_events=selected_events,
             selected_category=selected_category,
+            cluster_of={c.id: c.cluster for c in categories if c.cluster is not None},
             running=running,
             can_play=has_work,
             can_step=has_work,

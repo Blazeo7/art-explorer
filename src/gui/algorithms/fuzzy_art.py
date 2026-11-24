@@ -15,6 +15,8 @@ class FuzzyARTAdapter(SearchARTAdapter):
     key = "fuzzy_art"
     name = "Fuzzy ART"
     region_noun = "box"
+    algorithm_class = FuzzyART
+    parameters_class = FuzzyARTParameters
     summary = "Unsupervised clustering. Each category is a box that grows to cover the points it accepts."
     parameters = (
         ParameterSpec(
@@ -64,17 +66,15 @@ vigilance gives many, specific ones.</p>
     # ------------------------------------------------------------- creation
 
     def create(self) -> FuzzyART:
-        return FuzzyART()
+        return self.algorithm_class()
 
     def build_parameters(self, values: Mapping[str, Any]) -> FuzzyARTParameters:
-        defaults = self.default_values()
-        merged = {**defaults, **{k: v for k, v in values.items() if k in defaults}}
-        return FuzzyARTParameters(
-            alpha=float(merged["alpha"]),
-            beta=float(merged["beta"]),
-            rho=float(merged["rho"]),
-            complement_coding=bool(merged["complement_coding"]),
-        )
+        merged = {**self.default_values(), **values}
+        kwargs = {
+            spec.key: bool(merged[spec.key]) if spec.kind == "bool" else float(merged[spec.key])
+            for spec in self.parameters
+        }
+        return self.parameters_class(**kwargs)
 
     # ---------------------------------------------------------- event meaning
 

@@ -68,7 +68,7 @@ together, its spread gets smaller.</p>
     def create(self) -> GaussianART:
         return GaussianART()
 
-    def build_parameters(self, values: Mapping[str, Any]) -> GaussianARTParameters:
+    def build_parameters(self, values: Mapping[str, Any], unbounded: bool = False) -> GaussianARTParameters:
         defaults = self.default_values()
         merged = {**defaults, **{k: v for k, v in values.items() if k in defaults}}
         return GaussianARTParameters(rho=float(merged["rho"]), gamma=float(merged["gamma"]))

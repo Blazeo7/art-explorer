@@ -191,11 +191,23 @@ def _close(p, c):
     p.drawLine(QPointF(17.5, 6.5), QPointF(6.5, 17.5))
 
 
+def _unbounded(p, c):
+    _stroke(p, c, 2.2)
+    path = QPainterPath()
+    path.moveTo(12, 12)
+    path.cubicTo(15, 7, 21, 7, 21, 12)
+    path.cubicTo(21, 17, 15, 17, 12, 12)
+    path.cubicTo(9, 7, 3, 7, 3, 12)
+    path.cubicTo(3, 17, 9, 17, 12, 12)
+    p.drawPath(path)
+
+
 _PAINTERS: Dict[str, _Painter] = {
     "play": _play, "pause": _pause, "step_forward": _step_forward, "step_back": _step_back,
     "to_end": _to_end, "to_start": _to_start, "pointer": _pointer, "add": _add, "remove": _remove,
     "folder": _folder, "sparkle": _sparkle, "trash": _trash, "regions": _regions, "fit": _fit,
     "help": _help, "restore": _restore, "expand": _expand, "collapse": _collapse, "close": _close,
+    "unbounded": _unbounded,
 }
 
 

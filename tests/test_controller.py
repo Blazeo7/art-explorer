@@ -313,3 +313,75 @@ def test_center_marks_skip_single_point_categories(app, key):
     mid = expected[0].shape.midpoint
     assert (marks_x[0], marks_y[0]) == pytest.approx((mid[0], mid[1]))
     window.close()
+
+
+FAR_POINTS = np.array([[-40.0, 12.0], [-38.0, 13.0], [55.0, -20.0], [57.0, -21.0]])
+
+
+@pytest.mark.parametrize("key", ["fuzzy_art", "dual_vigilance_fuzzy_art", "hypersphere_art", "gaussian_art"])
+def test_unbounded_mode_runs_every_algorithm(controller, key):
+    controller.set_algorithm(key)
+    controller.set_unbounded(True)
+    overrides = {"fuzzy_art": {"sigmoid_center": 0.0, "sigmoid_scale": 20.0},
+                 "dual_vigilance_fuzzy_art": {"sigmoid_center": 0.0, "sigmoid_scale": 20.0},
+                 "hypersphere_art": {"r_bar": 100.0},
+                 "gaussian_art": {"gamma": 5.0}}[key]
+    assert controller.set_parameters(overrides)
+    assert controller.set_dataset(Dataset(FAR_POINTS, "far"))
+    controller.run_to_end()
+    view = controller.view()
+    assert view.unbounded and view.status == "completed"
+    assert view.assignments[0] == view.assignments[1] != view.assignments[2] == view.assignments[3]
+    assert not controller.errors
+
+
+def test_bounded_mode_rejects_far_data_and_clips_points(controller):
+    assert not controller.set_dataset(Dataset(FAR_POINTS, "far"))
+    controller.add_point((3.0, -2.0))
+    assert controller.view().dataset.data[-1].tolist() == [1.0, 0.0]
+
+
+def test_unbounded_points_are_not_clipped(controller):
+    controller.set_unbounded(True)
+    controller.add_point((3.0, -2.0))
+    assert controller.view().dataset.data[-1].tolist() == [3.0, -2.0]
+
+
+def test_back_to_unit_box_normalizes(controller):
+    controller.set_unbounded(True)
+    controller.set_dataset(Dataset(FAR_POINTS, "far"))
+    controller.set_unbounded(False)
+    data = controller.view().dataset.data
+    assert data.min() == 0.0 and data.max() == 1.0
+
+
+def test_fuzzy_boxes_are_drawn_in_raw_coordinates(controller):
+    controller.set_unbounded(True)
+    controller.set_parameters({"sigmoid_center": 0.0, "sigmoid_scale": 20.0})
+    controller.set_dataset(Dataset(FAR_POINTS, "far"))
+    controller.run_to_end()
+    shape = controller.view().categories[0].shape
+    np.testing.assert_allclose(shape.lower, [-40.0, 12.0], rtol=1e-6)
+    np.testing.assert_allclose(shape.upper, [-38.0, 13.0], rtol=1e-6)
+    assert controller.view().input_labels[0] == "σ(x1)"
+
+
+def test_sigmoid_parameters_only_apply_when_unbounded(controller):
+    assert controller._parameters.sigmoid_scale is None
+    controller.set_unbounded(True)
+    assert controller._parameters.sigmoid_scale == 0.25
+
+
+def test_region_map_follows_the_visible_area(controller):
+    controller.run_to_end()
+    controller.set_show_regions(True)
+    controller.set_region_view(0.2, 0.4, 0.6, 0.9)
+    view = controller.view()
+    assert view.region_rect == (0.2, 0.4, 0.6, 0.9)
+    assert view.regions.shape == (160, 160)
+    controller.set_region_view(-5.0, 5.0, -5.0, 5.0)
+    assert controller.view().region_rect == (0.0, 1.0, 0.0, 1.0), "unit box limits the map in bounded mode"
+    controller.set_unbounded(True)
+    controller.set_region_view(-5.0, 5.0, -5.0, 5.0)
+    assert controller.view().region_rect == (-5.0, 5.0, -5.0, 5.0)
+    assert controller.view().regions.shape == (160, 160)

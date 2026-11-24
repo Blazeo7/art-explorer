@@ -64,6 +64,8 @@ class DatasetPanel(BasePanel):
     regions_toggled = pyqtSignal(bool)
     seek_requested = pyqtSignal(int)
     expanded_changed = pyqtSignal(bool)
+    unbounded_toggled = pyqtSignal(bool)
+    region_view_changed = pyqtSignal(float, float, float, float)
     replay_requested = pyqtSignal(int)
     decision_requested = pyqtSignal(int)
 
@@ -101,6 +103,11 @@ class DatasetPanel(BasePanel):
         self.regions_btn = _text_button("regions", "Regions", "#e5d44e",
                                         "Colour the plane by the category each location would join (R)", True)
         tools.addWidget(self.regions_btn)
+        self.unbounded_btn = _text_button(
+            "unbounded", "Unbounded", "#4ed1d1",
+            "Off: points live in the unit box [0, 1].\nOn: raw coordinates without limits; Fuzzy ART variants "
+            "squash them with a sigmoid (U)", True)
+        tools.addWidget(self.unbounded_btn)
         self.fit_btn = tool_button("fit", "Fit the view", "#bdbdbd", 18)
         tools.addWidget(self.fit_btn)
         self.expand_btn = tool_button("expand", "", "#bdbdbd", 18)
@@ -156,6 +163,8 @@ class DatasetPanel(BasePanel):
         self.generate_btn.clicked.connect(self.prompt_generate)
         self.clear_btn.clicked.connect(self.clear_requested)
         self.regions_btn.toggled.connect(self.regions_toggled)
+        self.unbounded_btn.clicked.connect(lambda checked: self.unbounded_toggled.emit(checked))
+        self.plot.view_rect_changed.connect(self.region_view_changed)
         self.fit_btn.clicked.connect(self.plot.fit)
         self.expand_btn.toggled.connect(self._on_expand_toggled)
         self.card.close_requested.connect(lambda: self.sample_selected.emit(None))
@@ -187,6 +196,9 @@ class DatasetPanel(BasePanel):
     def toggle_expanded(self) -> None:
         self.expand_btn.toggle()
 
+    def toggle_unbounded(self) -> None:
+        self.unbounded_toggled.emit(not self.unbounded_btn.isChecked())
+
     def toggle_regions(self) -> None:
         if self.regions_btn.isEnabled():
             self.regions_btn.toggle()
@@ -202,7 +214,7 @@ class DatasetPanel(BasePanel):
         except (OSError, ValueError) as exc:
             QMessageBox.warning(self, "Cannot load dataset", str(exc))
             return
-        if not dataset.is_unit_range():
+        if not self.unbounded_btn.isChecked() and not dataset.is_unit_range():
             answer = QMessageBox.question(
                 self, "Normalize dataset?",
                 "ART needs values in [0, 1].\nScale every feature to [0, 1] (min-max normalization)?",
@@ -229,6 +241,8 @@ class DatasetPanel(BasePanel):
         if add_btn.isChecked() and not view.can_add_points:
             self.set_mode(INSPECT)
         self.regions_btn.setEnabled(ds.n_dims == 2)
+        if self.unbounded_btn.isChecked() != view.unbounded:
+            self.unbounded_btn.setChecked(view.unbounded)
 
         self.execution.update_view(view)
         self.plot.update_view(view)

@@ -6,6 +6,7 @@ import numpy as np
 
 from art.algorithms.fuzzy_art import FuzzyART, FuzzyARTParameters
 from art.execution.events import Event
+from art.core.scaling import logit
 from gui.algorithms.base import ParameterSpec
 from gui.algorithms.search import SearchARTAdapter, fmt, fmt_vector
 from gui.models import CategoryShape
@@ -39,6 +40,17 @@ class FuzzyARTAdapter(SearchARTAdapter):
             "Present each point as (x, 1 − x), so every category becomes a box.",
             kind="bool", default=True,
         ),
+        ParameterSpec(
+            "sigmoid_center", "Sigmoid centre", "c",
+            "Unbounded mode: each coordinate is squashed into (0, 1) by σ((x − c) / s). c maps to 0.5.",
+            default=0.5, minimum=-1e6, maximum=1e6, step=0.1, decimals=3, slider=False, unbounded_only=True,
+        ),
+        ParameterSpec(
+            "sigmoid_scale", "Sigmoid scale", "s",
+            "Unbounded mode: how far from c values still spread out. Points much further than a few s "
+            "from c get squashed together.",
+            default=0.25, minimum=0.001, maximum=1e6, step=0.05, decimals=3, slider=False, unbounded_only=True,
+        ),
     )
     explanation_html = """
 <h3>Fuzzy ART in a nutshell</h3>
@@ -60,6 +72,10 @@ the point. If <i>no</i> category passes, a <b>new category</b> is created around
 </ol>
 <p><b>Vigilance ρ</b> is the most important knob. Low vigilance gives few, broad categories; high
 vigilance gives many, specific ones.</p>
+<p><b>Unbounded mode:</b> Fuzzy ART needs values in [0, 1]. When the plot is unbounded, every coordinate
+is first squashed by a <i>sigmoid</i> σ((x − c)/s), an S-shaped curve that maps all numbers into (0, 1).
+Close to the centre c distances are kept; far away they are compressed, so the boxes, drawn back in the
+original coordinates, become wider the further they are from c.</p>
 <p>Tip: click any point and use <i>Replay decision</i> to see step by step why it ended up in its category.</p>
 """
 
@@ -68,11 +84,12 @@ vigilance gives many, specific ones.</p>
     def create(self) -> FuzzyART:
         return self.algorithm_class()
 
-    def build_parameters(self, values: Mapping[str, Any]) -> FuzzyARTParameters:
+    def build_parameters(self, values: Mapping[str, Any], unbounded: bool = False) -> FuzzyARTParameters:
         merged = {**self.default_values(), **values}
         kwargs = {
             spec.key: bool(merged[spec.key]) if spec.kind == "bool" else float(merged[spec.key])
             for spec in self.parameters
+            if unbounded or not spec.unbounded_only
         }
         return self.parameters_class(**kwargs)
 
@@ -100,18 +117,27 @@ vigilance gives many, specific ones.</p>
     def category_shape(self, weight: np.ndarray, n_dims: int, parameters: Any) -> Optional[CategoryShape]:
         if not getattr(parameters, "complement_coding", False) or len(weight) != 2 * n_dims:
             return None
-        return CategoryShape.box(weight[:n_dims], 1.0 - np.asarray(weight[n_dims:], dtype=float))
+        lower = np.asarray(weight[:n_dims], dtype=float)
+        upper = 1.0 - np.asarray(weight[n_dims:], dtype=float)
+        if getattr(parameters, "sigmoid_scale", None) is not None:
+            # σ is increasing per coordinate, so the box in (0, 1) maps back to a box in raw coordinates
+            c, s = parameters.sigmoid_center, parameters.sigmoid_scale
+            lower, upper = logit(lower, c, s), logit(upper, c, s)
+        return CategoryShape.box(lower, upper)
 
     def input_vector(self, x: np.ndarray, parameters: Any) -> np.ndarray:
         x = np.asarray(x, dtype=float)
+        if parameters is not None:
+            x = parameters.squash(x)
         if getattr(parameters, "complement_coding", False):
             return np.concatenate([x, 1.0 - x])
         return x
 
     def input_labels(self, n_dims: int, parameters: Any) -> List[str]:
-        labels = [f"x{i + 1}" for i in range(n_dims)]
+        squashed = getattr(parameters, "sigmoid_scale", None) is not None
+        labels = [f"σ(x{i + 1})" if squashed else f"x{i + 1}" for i in range(n_dims)]
         if getattr(parameters, "complement_coding", False):
-            labels += [f"1−x{i + 1}" for i in range(n_dims)]
+            labels += [f"1−{label}" for label in labels]
         return labels
 
     def describe_category(self, category, n_dims: int) -> str:

@@ -29,6 +29,7 @@ class ParameterSpec:
     decimals: int = 2
     slider: bool = True
     special_text: str = ""  # shown instead of the minimum value, e.g. "auto"
+    unbounded_only: bool = False  # only meaningful (and shown) when the input space is unbounded
 
 
 @dataclass(frozen=True)
@@ -72,8 +73,12 @@ class AlgorithmAdapter(ABC):
         """Return a new, uninitialized algorithm instance."""
 
     @abstractmethod
-    def build_parameters(self, values: Mapping[str, Any]) -> Any:
-        """Turn editor values into the algorithm's parameter object (may raise ValueError)."""
+    def build_parameters(self, values: Mapping[str, Any], unbounded: bool = False) -> Any:
+        """Turn editor values into the algorithm's parameter object (may raise ValueError).
+
+        `unbounded` is True when inputs are raw coordinates rather than points of the unit box;
+        algorithms that need [0, 1] must then map their inputs themselves (e.g. a sigmoid).
+        """
 
     def default_values(self) -> Dict[str, Any]:
         return {p.key: p.default for p in self.parameters}

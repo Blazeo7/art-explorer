@@ -4,7 +4,7 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import pyqtgraph as pg
-from PyQt6.QtCore import QPointF, QRectF, Qt, pyqtSignal
+from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QBrush, QColor, QPainterPath, QPen
 from PyQt6.QtWidgets import QGraphicsPathItem, QGraphicsRectItem
 
@@ -26,6 +26,7 @@ class DatasetPlot(pg.PlotWidget):
     point_clicked = pyqtSignal(int)
     category_clicked = pyqtSignal(object)  # category id or None (empty space)
     add_requested = pyqtSignal(float, float)
+    view_rect_changed = pyqtSignal(float, float, float, float)  # x0, x1, y0, y1 of the visible area (debounced)
     remove_requested = pyqtSignal(int)
 
     def __init__(self, parent=None) -> None:
@@ -37,14 +38,20 @@ class DatasetPlot(pg.PlotWidget):
         self._vb = item.getViewBox()
         self._vb.setAspectLocked(True)
         self._vb.disableAutoRange()
-        self._vb.setLimits(xMin=-3.0, xMax=4.0, yMin=-3.0, yMax=4.0)
+        self._unbounded = False
+        self._apply_limits()
+        self._range_timer = QTimer(self)
+        self._range_timer.setSingleShot(True)
+        self._range_timer.setInterval(120)
+        self._range_timer.timeout.connect(self._emit_view_rect)
+        self._vb.sigRangeChanged.connect(lambda *_: self._range_timer.start())
         self._vb.sigRangeChangedManually.connect(self._on_manual_range)
         for axis in ("left", "bottom"):
             item.getAxis(axis).enableAutoSIPrefix(False)
         self._auto_fit = True
 
         self._dataset: Optional[Dataset] = None
-        self._fitted_for: Optional[Tuple[int, int]] = None
+        self._fitted_for: Optional[Tuple[int, int, bool]] = None
         self._view: Optional[ExecutionView] = None
         self._ax, self._ay = 0, 1
         self._mode = INSPECT
@@ -53,12 +60,12 @@ class DatasetPlot(pg.PlotWidget):
         self._outlines: List[QGraphicsPathItem] = []
         self._labels: List[pg.TextItem] = []
 
-        frame = QGraphicsRectItem(QRectF(0.0, 0.0, 1.0, 1.0))
+        self._frame = QGraphicsRectItem(QRectF(0.0, 0.0, 1.0, 1.0))  # the unit box, shown in bounded mode
         frame_pen = QPen(QColor("#3a3a3a"), 1.0)
         frame_pen.setCosmetic(True)
-        frame.setPen(frame_pen)
-        frame.setZValue(-5)
-        self.addItem(frame)
+        self._frame.setPen(frame_pen)
+        self._frame.setZValue(-5)
+        self.addItem(self._frame)
 
         self._regions = pg.ImageItem()
         self._regions.setZValue(-10)
@@ -118,8 +125,12 @@ class DatasetPlot(pg.PlotWidget):
     def update_view(self, view: ExecutionView) -> None:
         self._view = view
         ds = view.dataset
-        identity = (ds.uid, ds.n_dims)
+        identity = (ds.uid, ds.n_dims, view.unbounded)
         self._dataset = ds
+        if view.unbounded != self._unbounded:
+            self._unbounded = view.unbounded
+            self._frame.setVisible(not view.unbounded)
+            self._apply_limits()
         if identity != self._fitted_for:
             self._fitted_for = identity
             self._auto_fit = True
@@ -145,17 +156,38 @@ class DatasetPlot(pg.PlotWidget):
         one_d = ds is not None and ds.n_dims == 1
         self.setLabel("bottom", f"x{ax + 1}")
         self.setLabel("left", "" if one_d else f"x{ay + 1}")
-        # Fit the unit square with equal scale on both axes (aspect is locked).
-        lo, hi = -0.04, 1.04
-        span = hi - lo
+        # Fit the unit square (bounded) or the data (unbounded) with equal scale on both axes.
+        x_lo, x_hi, y_lo, y_hi = self._content_bounds()
+        span = max(x_hi - x_lo, y_hi - y_lo) * 1.08
+        cx, cy = (x_lo + x_hi) / 2, (y_lo + y_hi) / 2
         width, height = self._vb.width(), self._vb.height()
-        if width <= 1 or height <= 1:
-            self._vb.setRange(xRange=(lo, hi), yRange=(lo, hi), padding=0)
-            return
-        ratio = width / height
+        ratio = width / height if width > 1 and height > 1 else 1.0
         x_span, y_span = (span * ratio, span) if ratio >= 1 else (span, span / ratio)
-        self._vb.setRange(xRange=(0.5 - x_span / 2, 0.5 + x_span / 2),
-                          yRange=(0.5 - y_span / 2, 0.5 + y_span / 2), padding=0)
+        self._vb.setRange(xRange=(cx - x_span / 2, cx + x_span / 2),
+                          yRange=(cy - y_span / 2, cy + y_span / 2), padding=0)
+
+    def _content_bounds(self) -> Tuple[float, float, float, float]:
+        ds = self._dataset
+        if not self._unbounded or ds is None or ds.n_samples == 0:
+            return 0.0, 1.0, 0.0, 1.0
+        xs, ys = self._coords()
+        x_lo, x_hi, y_lo, y_hi = float(xs.min()), float(xs.max()), float(ys.min()), float(ys.max())
+        size = max(x_hi - x_lo, y_hi - y_lo, 1e-9)
+        if size < 1e-6:  # a single point (or identical points): show a unit-sized area around it
+            size = 1.0
+        x_pad = (size - (x_hi - x_lo)) / 2
+        y_pad = (size - (y_hi - y_lo)) / 2
+        return x_lo - x_pad, x_hi + x_pad, y_lo - y_pad, y_hi + y_pad
+
+    def _apply_limits(self) -> None:
+        if self._unbounded:
+            self._vb.setLimits(xMin=None, xMax=None, yMin=None, yMax=None, minXRange=1e-6, minYRange=1e-6)
+        else:
+            self._vb.setLimits(xMin=-3.0, xMax=4.0, yMin=-3.0, yMax=4.0)
+
+    def _emit_view_rect(self) -> None:
+        (x0, x1), (y0, y1) = self._vb.viewRange()
+        self.view_rect_changed.emit(float(x0), float(x1), float(y0), float(y1))
 
     def _nearest(self, x: float, y: float) -> Optional[int]:
         ds = self._dataset
@@ -201,7 +233,9 @@ class DatasetPlot(pg.PlotWidget):
         hit = self._nearest(x, y)
         if self._mode == ADD:
             if self._view is not None and self._view.can_add_points:
-                self.add_requested.emit(float(np.clip(x, 0, 1)), float(np.clip(y, 0, 1)))
+                if not self._unbounded:
+                    x, y = float(np.clip(x, 0, 1)), float(np.clip(y, 0, 1))
+                self.add_requested.emit(float(x), float(y))
         elif self._mode == REMOVE:
             if hit is not None:
                 self._set_hover(None)
@@ -301,7 +335,7 @@ class DatasetPlot(pg.PlotWidget):
 
     def _draw_regions(self, view: ExecutionView) -> None:
         labels = view.regions
-        if labels is None or self._axes() != (0, 1):
+        if labels is None or view.region_rect is None or self._axes() != (0, 1):
             self._regions.setVisible(False)
             return
         max_id = max(int(labels.max()), 0)
@@ -311,7 +345,8 @@ class DatasetPlot(pg.PlotWidget):
             table[cid] = (color.red(), color.green(), color.blue(), 62)
         rgba = table[np.where(labels >= 0, labels, max_id + 1)]
         self._regions.setImage(rgba, autoLevels=False)
-        self._regions.setRect(QRectF(0.0, 0.0, 1.0, 1.0))
+        x0, x1, y0, y1 = view.region_rect
+        self._regions.setRect(QRectF(x0, y0, x1 - x0, y1 - y0))
         self._regions.setVisible(True)
 
     def _draw_shapes(self, view: ExecutionView) -> None:

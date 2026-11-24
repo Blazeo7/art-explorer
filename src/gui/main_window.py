@@ -117,6 +117,7 @@ class MainWindow(QMainWindow):
         plot.addAction(self._action("&Remove points", lambda: dp.set_mode(REMOVE), "3"))
         plot.addSeparator()
         plot.addAction(self._action("Show category &regions", dp.toggle_regions, "R"))
+        plot.addAction(self._action("&Unbounded coordinates (on / off)", dp.toggle_unbounded, "U"))
         plot.addAction(self._action("&Fit view", dp.plot.fit))
         self.act_expand = self._action("&Enlarge plot", dp.toggle_expanded, "F")
         self.act_expand.setCheckable(True)
@@ -148,6 +149,8 @@ class MainWindow(QMainWindow):
         dp.replay_requested.connect(c.replay_sample)
         dp.decision_requested.connect(c.show_decision)
         dp.expanded_changed.connect(self._on_expanded)
+        dp.unbounded_toggled.connect(c.set_unbounded)
+        dp.region_view_changed.connect(c.set_region_view)
 
         ex = dp.execution
         ex.play_clicked.connect(c.toggle_play)

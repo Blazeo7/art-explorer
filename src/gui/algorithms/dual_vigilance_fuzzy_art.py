@@ -31,6 +31,8 @@ class DualVigilanceFuzzyARTAdapter(FuzzyARTAdapter):
         _FUZZY["beta"],
         _FUZZY["alpha"],
         _FUZZY["complement_coding"],
+        _FUZZY["sigmoid_center"],
+        _FUZZY["sigmoid_scale"],
     )
     explanation_html = """
 <h3>Dual Vigilance Fuzzy ART in a nutshell</h3>

@@ -81,11 +81,13 @@ class ParameterForm(QWidget):
         self._grid: Optional[QGridLayout] = None
         self._editors: Dict[str, Any] = {}
         self._adapter: Optional[AlgorithmAdapter] = None
+        self._unbounded = False
 
-    def set_adapter(self, adapter: AlgorithmAdapter) -> None:
-        if adapter is self._adapter:
+    def set_adapter(self, adapter: AlgorithmAdapter, unbounded: bool = False) -> None:
+        if adapter is self._adapter and unbounded == self._unbounded:
             return
         self._adapter = adapter
+        self._unbounded = unbounded
         # Rebuild in a fresh container so no rows or widgets of the previous algorithm linger.
         if self._container is not None:
             self._container.hide()
@@ -100,6 +102,8 @@ class ParameterForm(QWidget):
         self._editors.clear()
         row = 0
         for spec in adapter.parameters:
+            if spec.unbounded_only and not unbounded:
+                continue
             if spec.kind == "bool":
                 box = QCheckBox(spec.label)
                 box.setToolTip(spec.hint)
@@ -204,9 +208,10 @@ class ParameterPanel(BasePanel):
             self.combo.setCurrentIndex(max(0, self.combo.findData(adapter.key)))
             self.combo.blockSignals(False)
             self.summary.setText(adapter.summary)
-            self.form.set_adapter(adapter)
-        if self.form.values() != view.parameter_values:
-            self.form.set_values(view.parameter_values)
+        self.form.set_adapter(adapter, view.unbounded)
+        shown = {k: v for k, v in view.parameter_values.items() if k in self.form.values()}
+        if self.form.values() != shown:
+            self.form.set_values(shown)
 
     def _restore_defaults(self) -> None:
         if self._adapter is not None:

@@ -229,7 +229,9 @@ class ExecutionView:
     category_notes: Dict[int, str] = field(default_factory=dict)
     input_vector: Optional[np.ndarray] = None
     input_labels: Tuple[str, ...] = ()
-    regions: Optional[np.ndarray] = None
+    regions: Optional[np.ndarray] = None  # category id per cell (-1 = none), cells span region_rect
+    region_rect: Optional[Tuple[float, float, float, float]] = None  # x0, x1, y0, y1
+    unbounded: bool = False  # raw coordinates instead of the unit box [0, 1]
     show_regions: bool = False
     selected_sample: Optional[int] = None
     selected_record: Optional[InputRecord] = None

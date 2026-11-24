@@ -19,7 +19,7 @@ appear in a card in the plot's corner.</li>
 <li>Changing a parameter re-learns the points processed so far, so you can compare settings directly.</li>
 </ul>
 <p>Shortcuts: Space play/pause · → step · ← step back · Home start · End run to end ·
-1 / 2 / 3 inspect / add / remove · R regions · F enlarge plot.</p>
+1 / 2 / 3 inspect / add / remove · R regions · U unbounded · F enlarge plot.</p>
 """
 
 

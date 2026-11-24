@@ -35,7 +35,7 @@ class HypersphereARTAdapter(SearchARTAdapter):
         ParameterSpec(
             "r_bar", "Radial extent", "R̄",
             "Size of the whole input space. A circle may grow to radius (1 − ρ)·R̄. "
-            "Auto = half the diagonal of the unit square.",
+            "Auto = half the diagonal of the unit square; set it yourself for unbounded data.",
             default=0.0, minimum=0.0, maximum=10.0, step=0.05, decimals=3, slider=False, special_text="auto",
         ),
     )
@@ -69,7 +69,7 @@ complement coding.</p>
     def create(self) -> HypersphereART:
         return HypersphereART()
 
-    def build_parameters(self, values: Mapping[str, Any]) -> HypersphereARTParameters:
+    def build_parameters(self, values: Mapping[str, Any], unbounded: bool = False) -> HypersphereARTParameters:
         defaults = self.default_values()
         merged = {**defaults, **{k: v for k, v in values.items() if k in defaults}}
         r_bar = float(merged["r_bar"])

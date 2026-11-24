@@ -12,7 +12,8 @@ from gui.algorithms import ALGORITHMS, AlgorithmAdapter
 from gui.models import CategoryView, Dataset, ExecutionView, InputRecord
 
 _ERRORS = (ValueError, RuntimeError, TypeError, IndexError)
-REGION_RESOLUTION = 160
+REGION_RESOLUTION = 160  # region map is REGION_RESOLUTION² samples of the visible area, at any zoom
+UNIT_RECT = (0.0, 1.0, 0.0, 1.0)  # x0, x1, y0, y1
 _FAST_TICK_BUDGET = 0.015  # seconds of stepping per timer tick at maximum speed
 
 
@@ -34,7 +35,8 @@ class ApplicationController(QObject):
         self._adapters: Dict[str, AlgorithmAdapter] = {a.key: a for a in algorithms}
         self._adapter: AlgorithmAdapter = algorithms[0]
         self._values: Dict[str, Any] = self._adapter.default_values()
-        self._parameters: Any = self._adapter.build_parameters(self._values)
+        self._unbounded = False
+        self._parameters: Any = self._adapter.build_parameters(self._values, unbounded=False)
         self._dataset: Dataset = Dataset.empty()
         self._algorithm: BaseART = self._adapter.create()
         self._engine = ExecutionEngine(self._algorithm)
@@ -43,7 +45,8 @@ class ApplicationController(QObject):
         self._selected_sample: Optional[int] = None
         self._selected_category: Optional[int] = None
         self._show_regions = False
-        self._region_cache: Tuple[Any, Optional[np.ndarray]] = (None, None)
+        self._region_view: Tuple[float, float, float, float] = UNIT_RECT
+        self._region_cache: Tuple[Any, Any] = (None, (None, None))
         self._timer = QTimer(self)
         self._timer.setInterval(250)
         self._timer.timeout.connect(self._on_tick)
@@ -64,7 +67,7 @@ class ApplicationController(QObject):
             return
         self._adapter = adapter
         self._values = adapter.default_values()
-        self._parameters = adapter.build_parameters(self._values)
+        self._parameters = adapter.build_parameters(self._values, unbounded=self._unbounded)
         self._selected_category = None
         self._rebuild(target_inputs=self._engine.inputs_completed)
         self.notice.emit(f"Switched to {adapter.name}")
@@ -73,7 +76,7 @@ class ApplicationController(QObject):
     def set_parameters(self, values: Mapping[str, Any]) -> bool:
         merged = self._adapter.normalize_values({**self._values, **values})
         try:
-            parameters = self._adapter.build_parameters(merged)
+            parameters = self._adapter.build_parameters(merged, unbounded=self._unbounded)
         except _ERRORS as exc:
             self._fail(str(exc))
             self._emit_view()
@@ -89,14 +92,41 @@ class ApplicationController(QObject):
         self._emit_view()
         return True
 
+    def set_unbounded(self, unbounded: bool) -> None:
+        """Switch between the unit box (data in [0, 1]) and raw, unbounded coordinates.
+
+        Going back to the unit box min-max normalizes data that lies outside it.
+        """
+        unbounded = bool(unbounded)
+        if unbounded == self._unbounded:
+            return
+        self._timer.stop()
+        self._unbounded = unbounded
+        self._parameters = self._adapter.build_parameters(self._values, unbounded=unbounded)
+        progress = self._engine.inputs_completed
+        if not unbounded and not self._dataset.is_unit_range():
+            self._dataset = self._dataset.normalized()
+            progress = 0
+            self.notice.emit("Unit box: the data was scaled into [0, 1] (min-max normalization)")
+        else:
+            self.notice.emit("Unbounded coordinates" if unbounded else "Unit box [0, 1]")
+        self._rebuild(target_inputs=progress)
+        self._emit_view()
+
+    def set_region_view(self, x0: float, x1: float, y0: float, y1: float) -> None:
+        """Visible plot area; the region map is computed over it at a fixed resolution."""
+        self._region_view = (float(x0), float(x1), float(y0), float(y1))
+        if self._show_regions:
+            self._emit_view()
+
     def set_delay(self, milliseconds: int) -> None:
         self._timer.setInterval(max(0, int(milliseconds)))
 
     # ------------------------------------------------------------------ dataset
 
     def set_dataset(self, dataset: Dataset) -> bool:
-        if not dataset.is_unit_range():
-            self._fail("Dataset values must lie in [0, 1]. Normalize the dataset first.")
+        if not self._unbounded and not dataset.is_unit_range():
+            self._fail("Dataset values must lie in [0, 1]. Normalize the dataset first or switch to unbounded.")
             return False
         self._timer.stop()
         self._dataset = dataset
@@ -112,7 +142,9 @@ class ApplicationController(QObject):
         self.notice.emit("Canvas cleared. Click on the plot to add points.")
 
     def add_point(self, coordinates: Sequence[float]) -> None:
-        point = np.clip(np.asarray(coordinates, dtype=float), 0.0, 1.0)
+        point = np.asarray(coordinates, dtype=float)
+        if not self._unbounded:
+            point = np.clip(point, 0.0, 1.0)
         try:
             dataset = self._dataset.with_point(point)
             index = self._engine.add_sample(point)
@@ -331,21 +363,33 @@ class ApplicationController(QObject):
         end = until if record.end_step is None else min(until, record.end_step)
         return tuple(self._events[record.start_step - 1 : end])
 
-    def _regions(self, categories: Tuple[CategoryView, ...]) -> Optional[np.ndarray]:
-        if not self._show_regions or self._dataset.n_dims != 2 or not categories:
+    def _region_rect(self) -> Optional[Tuple[float, float, float, float]]:
+        x0, x1, y0, y1 = self._region_view
+        if not self._unbounded:  # bounded algorithms cannot classify outside the unit box
+            x0, x1, y0, y1 = max(x0, 0.0), min(x1, 1.0), max(y0, 0.0), min(y1, 1.0)
+        if x1 <= x0 or y1 <= y0:
             return None
-        key = (self._adapter.key, repr(self._parameters), b"".join(c.weight.tobytes() for c in categories))
+        return x0, x1, y0, y1
+
+    def _regions(self, categories: Tuple[CategoryView, ...]):
+        """(labels, rect): category id per grid cell over `rect`, or (None, None)."""
+        rect = self._region_rect()
+        if not self._show_regions or self._dataset.n_dims != 2 or not categories or rect is None:
+            return None, None
+        key = (self._adapter.key, repr(self._parameters), rect, b"".join(c.weight.tobytes() for c in categories))
         if self._region_cache[0] == key:
             return self._region_cache[1]
-        centers = (np.arange(REGION_RESOLUTION) + 0.5) / REGION_RESOLUTION
-        gx, gy = np.meshgrid(centers, centers, indexing="ij")
+        x0, x1, y0, y1 = rect
+        cells = (np.arange(REGION_RESOLUTION) + 0.5) / REGION_RESOLUTION
+        gx, gy = np.meshgrid(x0 + cells * (x1 - x0), y0 + cells * (y1 - y0), indexing="ij")
         grid = np.column_stack([gx.ravel(), gy.ravel()])
         try:
             labels = self._algorithm.predict(grid).reshape(REGION_RESOLUTION, REGION_RESOLUTION)
         except NotImplementedError:
             labels = None
-        self._region_cache = (key, labels)
-        return labels
+        result = (labels, rect if labels is not None else None)
+        self._region_cache = (key, result)
+        return result
 
     def _build_view(self) -> ExecutionView:
         eng, adapter, ds = self._engine, self._adapter, self._dataset
@@ -389,6 +433,7 @@ class ApplicationController(QObject):
         if selected_category is not None and all(c.id != selected_category for c in categories):
             selected_category = None
 
+        regions, region_rect = self._regions(categories)
         return ExecutionView(
             algorithm=adapter,
             dataset=ds,
@@ -408,7 +453,9 @@ class ApplicationController(QObject):
             category_notes=adapter.category_notes(current_events),
             input_vector=input_vector,
             input_labels=tuple(adapter.input_labels(n_dims, self._parameters)),
-            regions=self._regions(categories),
+            regions=regions,
+            region_rect=region_rect,
+            unbounded=self._unbounded,
             show_regions=self._show_regions,
             selected_sample=selected,
             selected_record=selected_record,

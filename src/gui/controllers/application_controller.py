@@ -183,10 +183,14 @@ class ApplicationController(QObject):
         if index is not None and not 0 <= index < self._dataset.n_samples:
             index = None
         self._selected_sample = index
+        if index is not None:  # one thing is inspected at a time
+            self._selected_category = None
         self._emit_view()
 
     def select_category(self, category_id: Optional[int]) -> None:
         self._selected_category = category_id
+        if category_id is not None:
+            self._selected_sample = None
         self._emit_view()
 
     def set_show_regions(self, enabled: bool) -> None:
@@ -264,6 +268,15 @@ class ApplicationController(QObject):
             self._engine.seek(record.end_step)
         self._selected_sample = index
         self._emit_view()
+
+    def show_category_creation(self, category_id: int) -> None:
+        """Go to the step that created the category."""
+        step = next((e.step for e in self._events
+                     if e.type_name == "CATEGORY_CREATED" and e.category_id == category_id), None)
+        if step is None:
+            self.notice.emit(f"C{category_id} has not been created in the recorded history")
+            return
+        self.seek(step)
 
     def view(self) -> ExecutionView:
         return self._build_view()

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any, Mapping, Optional
+from typing import Any, List, Mapping, Optional, Tuple
 
 import numpy as np
 
@@ -109,6 +109,12 @@ complement coding.</p>
         if len(weight) != n_dims + 1:
             return None
         return CategoryShape.sphere(weight[:n_dims], float(weight[n_dims]))
+
+    def category_details(self, category, n_dims: int) -> List[Tuple[str, str]]:
+        rows = super().category_details(category, n_dims)
+        if category.shape is not None:
+            rows.append(("Radius", f"{category.shape.radius:.3f}"))
+        return rows
 
     def describe_category(self, category, n_dims: int) -> str:
         text = f"C{category.id} · {category.n_points} point{'s' if category.n_points != 1 else ''}"

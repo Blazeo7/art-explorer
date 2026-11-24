@@ -251,7 +251,7 @@ def test_plain_algorithms_have_no_clusters(controller):
 
 
 def test_point_summary_follows_the_simulation(controller):
-    from gui.point_summary import summarize_point
+    from gui.inspection import summarize_point
 
     assert summarize_point(controller.view()) is None
     controller.select_sample(2)
@@ -268,24 +268,67 @@ def test_point_summary_follows_the_simulation(controller):
     assert before.status_key == "waiting" and before.can_decide and before.can_replay
 
 
-def test_enlarged_plot_hides_details_and_shows_card(app):
+def test_enlarged_plot_hides_event_log(app):
     from gui.main_window import MainWindow
 
     window = MainWindow(ApplicationController())
     window.show()
-    panel = window.dataset_panel
-    panel.toggle_expanded()
+    window.dataset_panel.toggle_expanded()
     assert not window.details_area.isVisibleTo(window)
     assert window.act_expand.isChecked()
-    assert panel.card.isHidden(), "no point selected yet"
-    window._controller.select_sample(0)
-    assert not panel.card.isHidden()
-    panel.card.close_requested.emit()
-    assert window._controller.view().selected_sample is None and panel.card.isHidden()
-    panel.toggle_expanded()
-    window._controller.select_sample(0)
-    assert window.details_area.isVisibleTo(window) and panel.card.isHidden()
+    window.dataset_panel.toggle_expanded()
+    assert window.details_area.isVisibleTo(window) and not window.act_expand.isChecked()
     window.close()
+
+
+def test_inspector_card_shows_point_or_category(app):
+    from gui.main_window import MainWindow
+
+    controller = ApplicationController()
+    window = MainWindow(controller)
+    window.show()
+    card = window.dataset_panel.card
+    assert card.isHidden(), "nothing inspected yet"
+    controller.run_to_end()
+    controller.select_sample(0)
+    assert not card.isHidden() and card.title.text().startswith("Point #1")
+    assert card.replay_btn.isVisible()
+    controller.select_category(1)
+    assert controller.view().selected_sample is None, "one thing is inspected at a time"
+    assert "C1" in card.title.text() and not card.replay_btn.isVisible()
+    assert card.action_btn.text() == "Show creation" and card.action_btn.isEnabled()
+    card.close_requested.emit()
+    view = controller.view()
+    assert view.selected_sample is None and view.selected_category is None and card.isHidden()
+    window.close()
+
+
+@pytest.mark.parametrize("key, expected", [
+    ("fuzzy_art", {"Points", "Centre", "x1 range", "x2 range"}),
+    ("dual_vigilance_fuzzy_art", {"Points", "Cluster", "Centre", "x1 range", "x2 range"}),
+    ("hypersphere_art", {"Points", "Centre", "Radius"}),
+    ("gaussian_art", {"Points", "Mean μ", "Spread σ", "Learned n"}),
+])
+def test_category_summary_rows(controller, key, expected):
+    from gui.inspection import summarize_category
+
+    controller.set_algorithm(key)
+    controller.run_to_end()
+    assert summarize_category(controller.view()) is None
+    controller.select_category(0)
+    summary = summarize_category(controller.view())
+    assert {caption for caption, _ in summary.rows} == expected
+    assert dict(summary.rows)["Points"] == str(controller.view().categories[0].n_points)
+
+
+def test_show_category_creation(controller):
+    controller.run_to_end()
+    controller.select_sample(2)
+    controller.show_category_creation(1)
+    view = controller.view()
+    assert view.last_event.type_name == "CATEGORY_CREATED" and view.last_event.category_id == 1
+    controller.show_category_creation(99)
+    assert controller.view().position == view.position
 
 
 def test_category_midpoints(controller):

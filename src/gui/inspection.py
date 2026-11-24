@@ -1,11 +1,11 @@
-"""Plain-language summary of the selected point, shared by the point panel and the in-plot card."""
+"""Plain-language summaries of the inspected point or category, shown by the in-plot InspectorCard."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
+from typing import Optional, Tuple
 
-from gui.models import ExecutionView
+from gui.models import ExecutionView, cluster_name
 from gui.visualization.palette import category_hex
 
 STATUS_COLORS = {
@@ -91,4 +91,39 @@ def summarize_point(view: ExecutionView, max_coordinates: int = 6) -> Optional[P
         decision_label=label,
         decision_tooltip=tooltip,
         can_decide=can_decide,
+    )
+
+
+@dataclass(frozen=True)
+class CategorySummary:
+    category_id: int
+    title_html: str                      # coloured "Category C3" (and cluster)
+    rows: Tuple[Tuple[str, str], ...]    # (caption, value) pairs, algorithm specific
+    created_step: Optional[int]          # step that created the category, if recorded
+    can_show_creation: bool
+
+
+def summarize_category(view: ExecutionView) -> Optional[CategorySummary]:
+    """Summary of `view.selected_category` at the current position, or None when nothing is selected."""
+    cid = view.selected_category
+    category = next((c for c in view.categories if c.id == cid), None)
+    if category is None:
+        return None
+    color = category_hex(view.color_index(cid))
+    title = f"<span style='color:{color}'>■</span> Category <b style='color:{color}'>C{cid}</b>"
+
+    rows = [("Points", str(category.n_points))]
+    if category.cluster is not None:
+        rows.append(("Cluster", f"<b style='color:{color}'>{cluster_name(category.cluster)}</b>"))
+    rows.extend(view.algorithm.category_details(category, view.dataset.n_dims))
+
+    created = next(
+        (e.step for e in view.events if e.type_name == "CATEGORY_CREATED" and e.category_id == cid), None
+    )
+    return CategorySummary(
+        category_id=cid,
+        title_html=title,
+        rows=tuple(rows),
+        created_step=created,
+        can_show_creation=created is not None and created != view.position,
     )

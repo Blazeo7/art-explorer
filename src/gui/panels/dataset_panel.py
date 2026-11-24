@@ -18,11 +18,11 @@ from PyQt6.QtWidgets import (
 from gui.dialogs.dataset_dialog import DatasetGeneratorDialog
 from gui.models import Dataset, ExecutionView
 from gui.panels.base_panel import BasePanel
-from gui.point_summary import summarize_point
+from gui.inspection import summarize_category, summarize_point
 from gui.visualization.dataset_plot import ADD, INSPECT, REMOVE, DatasetPlot
 from gui.widgets.execution_bar import ExecutionBar, tool_button
 from gui.widgets.icons import icon
-from gui.widgets.point_card import PointCard
+from gui.widgets.inspector_card import InspectorCard
 
 _MODE_HINTS = {
     INSPECT: "Click a point to see why it joined its category · click a category's region to highlight it",
@@ -68,6 +68,7 @@ class DatasetPanel(BasePanel):
     region_view_changed = pyqtSignal(float, float, float, float)
     replay_requested = pyqtSignal(int)
     decision_requested = pyqtSignal(int)
+    creation_requested = pyqtSignal(int)
 
     def __init__(self, parent=None) -> None:
         super().__init__("", parent)
@@ -134,8 +135,8 @@ class DatasetPanel(BasePanel):
         self.plot.setMinimumHeight(240)
         self.body.addWidget(self.plot, 1)
 
-        # Essentials of the selected point, floating in the plot's top-right corner (enlarged mode only).
-        self.card = PointCard(self.plot)
+        # Essentials of the inspected point or category, floating in the plot's top-right corner.
+        self.card = InspectorCard(self.plot)
         self.card.hide()
         self.plot.installEventFilter(self)
 
@@ -167,9 +168,10 @@ class DatasetPanel(BasePanel):
         self.plot.view_rect_changed.connect(self.region_view_changed)
         self.fit_btn.clicked.connect(self.plot.fit)
         self.expand_btn.toggled.connect(self._on_expand_toggled)
-        self.card.close_requested.connect(lambda: self.sample_selected.emit(None))
+        self.card.close_requested.connect(self._deselect)
         self.card.replay_requested.connect(self.replay_requested)
         self.card.decision_requested.connect(self.decision_requested)
+        self.card.creation_requested.connect(self.creation_requested)
         self._on_expand_toggled(False)
         self.x_spin.valueChanged.connect(self._axes_changed)
         self.y_spin.valueChanged.connect(self._axes_changed)
@@ -274,19 +276,28 @@ class DatasetPanel(BasePanel):
 
     def _on_expand_toggled(self, expanded: bool) -> None:
         self.expand_btn.setIcon(icon("collapse" if expanded else "expand", "#bdbdbd"))
-        self.expand_btn.setToolTip("Show the event log and point details again (F)" if expanded
-                                   else "Enlarge the plot: hide the event log and point details (F)")
+        self.expand_btn.setToolTip("Show the event log again (F)" if expanded
+                                   else "Enlarge the plot: hide the event log (F)")
         self._update_card()
         self.expanded_changed.emit(expanded)
 
     def _update_card(self) -> None:
         view = getattr(self, "_summary_view", None)
-        summary = summarize_point(view) if view is not None and self.expanded else None
-        self.card.set_summary(summary)
-        self.card.setVisible(summary is not None)
-        if summary is not None:
+        point = summarize_point(view) if view is not None else None
+        category = summarize_category(view) if view is not None and point is None else None
+        if point is not None:
+            self.card.set_point(point)
+        elif category is not None:
+            self.card.set_category(category)
+        visible = point is not None or category is not None
+        self.card.setVisible(visible)
+        if visible:
             self._place_card()
             self.card.raise_()
+
+    def _deselect(self) -> None:
+        self.sample_selected.emit(None)
+        self.category_selected.emit(None)
 
     def _place_card(self) -> None:
         margin = 10

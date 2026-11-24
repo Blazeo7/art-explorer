@@ -13,7 +13,6 @@ from gui.panels.dataset_panel import DatasetPanel
 from gui.panels.event_log_panel import EventLogPanel
 from gui.panels.network_panel import NetworkPanel
 from gui.panels.parameter_panel import ParameterPanel
-from gui.panels.sample_panel import SamplePanel
 from gui.visualization.dataset_plot import ADD, INSPECT, REMOVE
 
 APP_NAME = "ART Explorer"
@@ -23,7 +22,7 @@ class MainWindow(QMainWindow):
     """Lays out the panels and wires them to the application controller.
 
     Left column: algorithm parameters above the network. Right: the dataset
-    stage (with simulation controls) above the event log and point inspector.
+    stage (with simulation controls and the in-plot inspector card) above the event log.
     """
 
     def __init__(self, controller: ApplicationController, parent=None) -> None:
@@ -37,7 +36,6 @@ class MainWindow(QMainWindow):
         self.network_panel = NetworkPanel()
         self.dataset_panel = DatasetPanel()
         self.log_panel = EventLogPanel()
-        self.sample_panel = SamplePanel()
 
         self._build_ui()
         self._build_menu()
@@ -55,17 +53,11 @@ class MainWindow(QMainWindow):
         left.setStretchFactor(1, 1)
         left.setSizes([370, 500])
 
-        bottom = QSplitter(Qt.Orientation.Horizontal)
-        self.details_area = bottom
-        bottom.addWidget(self.log_panel)
-        bottom.addWidget(self.sample_panel)
-        bottom.setStretchFactor(0, 3)
-        bottom.setStretchFactor(1, 2)
-        bottom.setSizes([600, 400])
+        self.details_area = self.log_panel
 
         right = QSplitter(Qt.Orientation.Vertical)
         right.addWidget(self.dataset_panel)
-        right.addWidget(bottom)
+        right.addWidget(self.log_panel)
         right.setStretchFactor(0, 3)
         right.setStretchFactor(1, 1)
         right.setSizes([600, 260])
@@ -129,8 +121,7 @@ class MainWindow(QMainWindow):
 
     def _wire(self) -> None:
         c = self._controller
-        pp, np_, dp, lp, sp = (self.parameter_panel, self.network_panel, self.dataset_panel,
-                               self.log_panel, self.sample_panel)
+        pp, np_, dp, lp = self.parameter_panel, self.network_panel, self.dataset_panel, self.log_panel
 
         pp.algorithm_selected.connect(c.set_algorithm)
         pp.parameters_changed.connect(c.set_parameters)
@@ -148,6 +139,7 @@ class MainWindow(QMainWindow):
         dp.seek_requested.connect(c.seek)
         dp.replay_requested.connect(c.replay_sample)
         dp.decision_requested.connect(c.show_decision)
+        dp.creation_requested.connect(c.show_category_creation)
         dp.expanded_changed.connect(self._on_expanded)
         dp.unbounded_toggled.connect(c.set_unbounded)
         dp.region_view_changed.connect(c.set_region_view)
@@ -163,16 +155,13 @@ class MainWindow(QMainWindow):
         lp.step_requested.connect(c.seek)
         lp.sample_requested.connect(c.select_sample)
 
-        sp.replay_requested.connect(c.replay_sample)
-        sp.decision_requested.connect(c.show_decision)
-
         c.view_changed.connect(self._on_view)
         c.notice.connect(lambda msg: self.statusBar().showMessage(msg, 5000))
         c.error_occurred.connect(self._on_error)
 
     def _on_view(self, view: ExecutionView) -> None:
         self._view = view
-        for panel in (self.parameter_panel, self.network_panel, self.dataset_panel, self.log_panel, self.sample_panel):
+        for panel in (self.parameter_panel, self.network_panel, self.dataset_panel, self.log_panel):
             panel.update_view(view)
         self.act_play.setEnabled(view.can_play)
         self.act_step.setEnabled(view.can_step)
@@ -181,7 +170,7 @@ class MainWindow(QMainWindow):
         self.act_start.setEnabled(view.can_reset)
 
     def _on_expanded(self, expanded: bool) -> None:
-        """Enlarged plot: the dataset panel takes the whole right column; point essentials move into the plot."""
+        """Enlarged plot: the dataset panel takes the whole right column (the event log is hidden)."""
         self.details_area.setVisible(not expanded)
         self.act_expand.blockSignals(True)
         self.act_expand.setChecked(expanded)

@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 import math
-from typing import Any, Mapping, Optional
+from typing import Any, List, Mapping, Optional, Tuple
 
 import numpy as np
 
 from art.algorithms.gaussian_art import GaussianART, GaussianARTParameters
 from art.execution.events import Event
-from gui.algorithms.base import ParameterSpec
+from gui.algorithms.base import ParameterSpec, format_point
 from gui.algorithms.search import SearchARTAdapter, fmt, fmt_vector
 from gui.models import CategoryShape
 
@@ -107,6 +107,16 @@ together, its spread gets smaller.</p>
             return None
         mean, std = weight[:n_dims], weight[n_dims : 2 * n_dims]
         return CategoryShape.ellipse(mean, std * vigilance_scale(getattr(parameters, "rho", 0.0)))
+
+    def category_details(self, category, n_dims: int) -> List[Tuple[str, str]]:
+        weight = category.weight
+        if len(weight) != 2 * n_dims + 1:
+            return super().category_details(category, n_dims)
+        return [
+            ("Mean μ", format_point(weight[:n_dims], n_dims)),
+            ("Spread σ", format_point(weight[n_dims : 2 * n_dims], n_dims)),
+            ("Learned n", str(int(round(weight[-1])))),
+        ]
 
     def describe_category(self, category, n_dims: int) -> str:
         weight = category.weight

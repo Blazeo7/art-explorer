@@ -51,6 +51,12 @@ class StoryLine:
     step: Optional[int] = None
 
 
+def format_point(values, n_dims: int, limit: int = 3, decimals: int = 3) -> str:
+    """'(0.312, 0.799)' with at most `limit` coordinates."""
+    shown = ", ".join(f"{float(v):.{decimals}f}" for v in list(values)[:limit])
+    return f"({shown}{', …' if n_dims > limit else ''})"
+
+
 class AlgorithmAdapter(ABC):
     """Everything the GUI needs to know about one ART algorithm.
 
@@ -141,6 +147,12 @@ class AlgorithmAdapter(ABC):
 
     def input_labels(self, n_dims: int, parameters: Any) -> List[str]:
         return [f"x{i + 1}" for i in range(n_dims)]
+
+    def category_details(self, category, n_dims: int) -> List[Tuple[str, str]]:
+        """(caption, value) rows describing a category for the inspector card (points/cluster are added by the GUI)."""
+        if category.shape is None:
+            return []
+        return [("Centre", format_point(category.shape.midpoint, n_dims))]
 
     def describe_category(self, category, n_dims: int) -> str:
         return f"C{category.id} · {category.n_points} points"

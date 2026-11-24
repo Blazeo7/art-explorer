@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any, List, Mapping, Optional
+from typing import Any, List, Mapping, Optional, Tuple
 
 import numpy as np
 
@@ -139,6 +139,16 @@ original coordinates, become wider the further they are from c.</p>
         if getattr(parameters, "complement_coding", False):
             labels += [f"1−{label}" for label in labels]
         return labels
+
+    def category_details(self, category, n_dims: int) -> List[Tuple[str, str]]:
+        rows = super().category_details(category, n_dims)
+        if category.shape is not None:
+            lo, hi = category.shape.lower, category.shape.upper
+            for i in range(min(n_dims, 3)):
+                rows.append((f"x{i + 1} range", f"{lo[i]:.3f} – {hi[i]:.3f}"))
+            if n_dims > 3:
+                rows.append(("", f"… {n_dims - 3} more dimensions"))
+        return rows
 
     def describe_category(self, category, n_dims: int) -> str:
         text = f"C{category.id} · {category.n_points} point{'s' if category.n_points != 1 else ''}"

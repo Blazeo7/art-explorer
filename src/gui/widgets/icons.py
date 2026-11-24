@@ -1,0 +1,195 @@
+"""Small vector icons painted with QPainter (no image assets needed)."""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from typing import Callable, Dict
+
+from PyQt6.QtCore import QPointF, QRectF, Qt
+from PyQt6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
+
+_DISABLED = "#555555"
+_Painter = Callable[[QPainter, QColor], None]
+
+
+def _poly(p: QPainter, *points) -> None:
+    p.drawPolygon(QPolygonF([QPointF(x, y) for x, y in points]))
+
+
+def _stroke(p: QPainter, color: QColor, width: float = 2.2) -> None:
+    pen = QPen(color, width)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    p.setPen(pen)
+    p.setBrush(Qt.BrushStyle.NoBrush)
+
+
+def _fill(p: QPainter, color: QColor) -> None:
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(color)
+
+
+def _play(p, c):
+    _fill(p, c)
+    _poly(p, (7, 4.5), (19.5, 12), (7, 19.5))
+
+
+def _pause(p, c):
+    _fill(p, c)
+    p.drawRoundedRect(QRectF(6, 5, 4.2, 14), 1.2, 1.2)
+    p.drawRoundedRect(QRectF(13.8, 5, 4.2, 14), 1.2, 1.2)
+
+
+def _step_forward(p, c):
+    _fill(p, c)
+    _poly(p, (5, 5), (15, 12), (5, 19))
+    p.drawRoundedRect(QRectF(16, 5, 3.2, 14), 1, 1)
+
+
+def _step_back(p, c):
+    _fill(p, c)
+    _poly(p, (19, 5), (9, 12), (19, 19))
+    p.drawRoundedRect(QRectF(4.8, 5, 3.2, 14), 1, 1)
+
+
+def _to_end(p, c):
+    _fill(p, c)
+    _poly(p, (2.5, 5.5), (10.5, 12), (2.5, 18.5))
+    _poly(p, (10.5, 5.5), (18.5, 12), (10.5, 18.5))
+    p.drawRoundedRect(QRectF(18.8, 5.5, 2.8, 13), 1, 1)
+
+
+def _to_start(p, c):
+    _fill(p, c)
+    p.drawRoundedRect(QRectF(3.5, 5.5, 2.8, 13), 1, 1)
+    _poly(p, (14, 5.5), (6.5, 12), (14, 18.5))
+    _poly(p, (21.5, 5.5), (14, 12), (21.5, 18.5))
+
+
+def _pointer(p, c):
+    _fill(p, c)
+    _poly(p, (6, 3), (6, 19.5), (10.2, 15.5), (13.2, 21.5), (16, 20.2), (13.1, 14.3), (18.8, 14.3))
+
+
+def _add(p, c):
+    _stroke(p, c, 2)
+    p.drawEllipse(QRectF(3.5, 3.5, 17, 17))
+    _stroke(p, c, 2.4)
+    p.drawLine(QPointF(12, 8), QPointF(12, 16))
+    p.drawLine(QPointF(8, 12), QPointF(16, 12))
+
+
+def _remove(p, c):
+    _stroke(p, c, 2)
+    p.drawEllipse(QRectF(3.5, 3.5, 17, 17))
+    _stroke(p, c, 2.4)
+    p.drawLine(QPointF(8.8, 8.8), QPointF(15.2, 15.2))
+    p.drawLine(QPointF(15.2, 8.8), QPointF(8.8, 15.2))
+
+
+def _folder(p, c):
+    _fill(p, c)
+    path = QPainterPath()
+    path.moveTo(3, 6.5)
+    path.quadTo(3, 5, 4.5, 5)
+    path.lineTo(9.5, 5)
+    path.lineTo(11.5, 7.2)
+    path.lineTo(19.5, 7.2)
+    path.quadTo(21, 7.2, 21, 8.7)
+    path.lineTo(21, 17.5)
+    path.quadTo(21, 19, 19.5, 19)
+    path.lineTo(4.5, 19)
+    path.quadTo(3, 19, 3, 17.5)
+    path.closeSubpath()
+    p.drawPath(path)
+
+
+def _sparkle(p, c):
+    _fill(p, c)
+
+    def star(cx, cy, r, w):
+        _poly(p, (cx, cy - r), (cx + w, cy - w), (cx + r, cy), (cx + w, cy + w),
+              (cx, cy + r), (cx - w, cy + w), (cx - r, cy), (cx - w, cy - w))
+
+    star(10, 13, 8, 1.8)
+    star(18.5, 5.5, 3.8, 0.9)
+    star(19, 18.5, 2.8, 0.7)
+
+
+def _trash(p, c):
+    _stroke(p, c, 2)
+    p.drawLine(QPointF(4.5, 6.5), QPointF(19.5, 6.5))
+    p.drawLine(QPointF(9.5, 6.5), QPointF(10, 4))
+    p.drawLine(QPointF(10, 4), QPointF(14, 4))
+    p.drawLine(QPointF(14, 4), QPointF(14.5, 6.5))
+    path = QPainterPath()
+    path.moveTo(6.5, 6.5)
+    path.lineTo(7.5, 19.5)
+    path.lineTo(16.5, 19.5)
+    path.lineTo(17.5, 6.5)
+    p.drawPath(path)
+    p.drawLine(QPointF(10.3, 10), QPointF(10.5, 16))
+    p.drawLine(QPointF(13.7, 10), QPointF(13.5, 16))
+
+
+def _regions(p, c):
+    fill = QColor(c)
+    fill.setAlpha(110)
+    p.setPen(QPen(c, 1.6))
+    p.setBrush(fill)
+    p.drawRoundedRect(QRectF(3, 3, 11, 10), 2, 2)
+    p.drawRoundedRect(QRectF(9, 10, 12, 11), 2, 2)
+
+
+def _fit(p, c):
+    _stroke(p, c, 2.2)
+    for x, y, dx, dy in ((4, 4, 1, 1), (20, 4, -1, 1), (4, 20, 1, -1), (20, 20, -1, -1)):
+        p.drawLine(QPointF(x, y), QPointF(x + 5 * dx, y))
+        p.drawLine(QPointF(x, y), QPointF(x, y + 5 * dy))
+
+
+def _help(p, c):
+    _stroke(p, c, 2)
+    p.drawEllipse(QRectF(3, 3, 18, 18))
+    font = p.font()
+    font.setBold(True)
+    font.setPixelSize(13)
+    p.setFont(font)
+    p.drawText(QRectF(3, 3, 18, 18.5), Qt.AlignmentFlag.AlignCenter, "?")
+
+
+def _restore(p, c):
+    _stroke(p, c, 2.2)
+    p.drawArc(QRectF(4.5, 4.5, 15, 15), 100 * 16, 280 * 16)
+    _fill(p, c)
+    _poly(p, (11.5, 1.8), (11.5, 9.2), (6.8, 5.5))
+
+
+_PAINTERS: Dict[str, _Painter] = {
+    "play": _play, "pause": _pause, "step_forward": _step_forward, "step_back": _step_back,
+    "to_end": _to_end, "to_start": _to_start, "pointer": _pointer, "add": _add, "remove": _remove,
+    "folder": _folder, "sparkle": _sparkle, "trash": _trash, "regions": _regions, "fit": _fit,
+    "help": _help, "restore": _restore,
+}
+
+
+def _pixmap(name: str, color: str, size: int) -> QPixmap:
+    ratio = 2.0
+    pixmap = QPixmap(int(size * ratio), int(size * ratio))
+    pixmap.fill(Qt.GlobalColor.transparent)
+    pixmap.setDevicePixelRatio(ratio)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.scale(size / 24.0, size / 24.0)
+    _PAINTERS[name](painter, QColor(color))
+    painter.end()
+    return pixmap
+
+
+@lru_cache(maxsize=None)
+def icon(name: str, color: str = "#e6e6e6", size: int = 24) -> QIcon:
+    """Icon `name` in `color`, with a grey variant for the disabled state."""
+    result = QIcon()
+    result.addPixmap(_pixmap(name, color, size), QIcon.Mode.Normal)
+    result.addPixmap(_pixmap(name, _DISABLED, size), QIcon.Mode.Disabled)
+    return result

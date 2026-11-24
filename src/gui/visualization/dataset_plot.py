@@ -1,158 +1,343 @@
 from __future__ import annotations
 
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import pyqtgraph as pg
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import QPointF, QRectF, Qt, pyqtSignal
+from PyQt6.QtGui import QBrush, QColor, QPen
+from PyQt6.QtWidgets import QGraphicsRectItem
 
-from gui.models import Dataset, ExecutionView
-from gui.visualization.palette import category_color
+from gui.models import CategoryView, Dataset, ExecutionView
+from gui.visualization.palette import BACKGROUND, CURRENT, STATE_COLORS, UNPROCESSED, category_color
+
+INSPECT, ADD, REMOVE = "inspect", "add", "remove"
+_HIT_RADIUS_PX = 9.0
 
 
 class DatasetPlot(pg.PlotWidget):
-    """2-D scatter view of the dataset and its classification state."""
+    """Interactive 2-D view of the dataset, the categories and their regions.
 
-    sample_clicked = pyqtSignal(int)
+    Interaction depends on the mode: INSPECT selects points/categories, ADD
+    spawns a point where the user clicks, REMOVE deletes the clicked point.
+    The plot only emits intents; the controller changes the data.
+    """
+
+    point_clicked = pyqtSignal(int)
+    category_clicked = pyqtSignal(object)  # category id or None (empty space)
+    add_requested = pyqtSignal(float, float)
+    remove_requested = pyqtSignal(int)
 
     def __init__(self, parent=None) -> None:
-        super().__init__(parent=parent, background="#0b0b0b")
+        super().__init__(parent=parent, background=BACKGROUND)
         item = self.getPlotItem()
-        item.showGrid(x=True, y=True, alpha=0.15)
+        item.showGrid(x=True, y=True, alpha=0.12)
         item.setMenuEnabled(False)
+        item.hideButtons()
+        self._vb = item.getViewBox()
+        self._vb.setAspectLocked(True)
+        self._vb.disableAutoRange()
+        self._vb.setLimits(xMin=-3.0, xMax=4.0, yMin=-3.0, yMax=4.0)
+        self._vb.sigRangeChangedManually.connect(self._on_manual_range)
+        for axis in ("left", "bottom"):
+            item.getAxis(axis).enableAutoSIPrefix(False)
+        self._auto_fit = True
 
         self._dataset: Optional[Dataset] = None
+        self._fitted_for: Optional[Tuple[int, int]] = None
         self._view: Optional[ExecutionView] = None
         self._ax, self._ay = 0, 1
-        self._brushes: Dict[int, object] = {}
-        self._boxes: List[pg.PlotCurveItem] = []
+        self._mode = INSPECT
+        self._hover: Optional[int] = None
+        self._brushes: Dict[int, QBrush] = {}
+        self._rects: List[QGraphicsRectItem] = []
+        self._labels: List[pg.TextItem] = []
 
-        self._unprocessed = pg.ScatterPlotItem(size=9, pen=pg.mkPen(150, 150, 150, 220), brush=pg.mkBrush(150, 150, 150, 50))
-        self._processed = pg.ScatterPlotItem(size=10, pen=pg.mkPen(None))
-        self._current = pg.ScatterPlotItem(size=22, symbol="o", pen=pg.mkPen("#ffd54a", width=2.5), brush=pg.mkBrush(None))
-        self._selected = pg.ScatterPlotItem(size=17, symbol="s", pen=pg.mkPen("w", width=2, style=Qt.PenStyle.DashLine), brush=pg.mkBrush(None))
-        for scatter in (self._unprocessed, self._processed, self._current, self._selected):
+        frame = QGraphicsRectItem(QRectF(0.0, 0.0, 1.0, 1.0))
+        frame_pen = QPen(QColor("#3a3a3a"), 1.0)
+        frame_pen.setCosmetic(True)
+        frame.setPen(frame_pen)
+        frame.setZValue(-5)
+        self.addItem(frame)
+
+        self._regions = pg.ImageItem()
+        self._regions.setZValue(-10)
+        self.addItem(self._regions)
+
+        self._unprocessed = pg.ScatterPlotItem(
+            size=9, pen=pg.mkPen(UNPROCESSED, width=1.2), brush=pg.mkBrush(150, 150, 150, 40)
+        )
+        self._processed = pg.ScatterPlotItem(size=10, pen=pg.mkPen(0, 0, 0, 160, width=0.8))
+        self._current = pg.ScatterPlotItem(size=22, pen=pg.mkPen(CURRENT, width=2.5), brush=pg.mkBrush(None))
+        self._selected = pg.ScatterPlotItem(size=26, pen=pg.mkPen("w", width=2), brush=pg.mkBrush(255, 255, 255, 30))
+        self._hover_ring = pg.ScatterPlotItem(size=18, pen=pg.mkPen("w", width=1.5), brush=pg.mkBrush(None))
+        scatters = (self._unprocessed, self._processed, self._current, self._selected, self._hover_ring)
+        for z, scatter in enumerate(scatters):
+            scatter.setZValue(10 + z)
             self.addItem(scatter)
-        self._unprocessed.sigClicked.connect(self._on_clicked)
-        self._processed.sigClicked.connect(self._on_clicked)
 
-    def set_dataset(self, dataset: Optional[Dataset]) -> None:
-        self._dataset = dataset
-        self._fit_range()
-        self._redraw()
+        self._hint = pg.TextItem("", color="#9a9a9a", anchor=(0.5, 0.5))
+        self._hint.setZValue(30)
+        self._hint.setPos(0.5, 0.5)
+        self.addItem(self._hint)
+
+        self.scene().sigMouseClicked.connect(self._on_click)
+        self.scene().sigMouseMoved.connect(self._on_move)
+        self._fit()
+
+    # ------------------------------------------------------------------ API
+
+    def set_mode(self, mode: str) -> None:
+        self._mode = mode
+        cursors = {ADD: Qt.CursorShape.CrossCursor, REMOVE: Qt.CursorShape.PointingHandCursor}
+        cursor = cursors.get(mode, Qt.CursorShape.ArrowCursor)
+        self.viewport().setCursor(cursor)
+        self._set_hover(None)
 
     def set_axes(self, ax: int, ay: int) -> None:
         self._ax, self._ay = ax, ay
-        self._fit_range()
+        self._fit()
         self._redraw()
+
+    def fit(self) -> None:
+        self._auto_fit = True
+        self._fit()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        if getattr(self, "_auto_fit", False):
+            self._fit()
+
+    def _on_manual_range(self, *_args) -> None:
+        self._auto_fit = False
 
     def update_view(self, view: ExecutionView) -> None:
         self._view = view
+        ds = view.dataset
+        identity = (ds.uid, ds.n_dims)
+        self._dataset = ds
+        if identity != self._fitted_for:
+            self._fitted_for = identity
+            self._auto_fit = True
+            self._fit()
         self._redraw()
 
-    def _axes(self):
-        d = self._dataset.n_dims
+    # ------------------------------------------------------------ geometry
+
+    def _axes(self) -> Tuple[int, int]:
+        d = self._dataset.n_dims if self._dataset is not None else 2
         return min(self._ax, d - 1), min(self._ay, d - 1)
 
-    def _coords(self):
+    def _coords(self) -> Tuple[np.ndarray, np.ndarray]:
         ds = self._dataset
         ax, ay = self._axes()
         xs = ds.data[:, ax]
         ys = ds.data[:, ay] if ds.n_dims > 1 else np.zeros(ds.n_samples)
         return xs, ys
 
-    def _fit_range(self) -> None:
-        if self._dataset is None:
+    def _fit(self) -> None:
+        ds = self._dataset
+        ax, ay = self._axes()
+        one_d = ds is not None and ds.n_dims == 1
+        self.setLabel("bottom", f"x{ax + 1}")
+        self.setLabel("left", "" if one_d else f"x{ay + 1}")
+        # Fit the unit square with equal scale on both axes (aspect is locked).
+        lo, hi = -0.04, 1.04
+        span = hi - lo
+        width, height = self._vb.width(), self._vb.height()
+        if width <= 1 or height <= 1:
+            self._vb.setRange(xRange=(lo, hi), yRange=(lo, hi), padding=0)
+            return
+        ratio = width / height
+        x_span, y_span = (span * ratio, span) if ratio >= 1 else (span, span / ratio)
+        self._vb.setRange(xRange=(0.5 - x_span / 2, 0.5 + x_span / 2),
+                          yRange=(0.5 - y_span / 2, 0.5 + y_span / 2), padding=0)
+
+    def _nearest(self, x: float, y: float) -> Optional[int]:
+        ds = self._dataset
+        if ds is None or ds.n_samples == 0:
+            return None
+        px, py = self._vb.viewPixelSize()
+        if px <= 0 or py <= 0:
+            return None
+        xs, ys = self._coords()
+        dist = np.hypot((xs - x) / px, (ys - y) / py)
+        index = int(np.argmin(dist))
+        return index if dist[index] <= _HIT_RADIUS_PX else None
+
+    def _category_at(self, x: float, y: float) -> Optional[int]:
+        view = self._view
+        if view is None:
+            return None
+        ax, ay = self._axes()
+        best, best_area = None, None
+        for cat in view.categories:
+            if cat.box is None:
+                continue
+            lo, hi = cat.box
+            if lo[ax] <= x <= hi[ax] and (self._dataset.n_dims == 1 or lo[ay] <= y <= hi[ay]):
+                area = (hi[ax] - lo[ax]) * (hi[ay] - lo[ay] if self._dataset.n_dims > 1 else 1.0)
+                if best_area is None or area < best_area:
+                    best, best_area = cat.id, area
+        return best
+
+    # -------------------------------------------------------------- events
+
+    def _to_view(self, scene_pos) -> Optional[QPointF]:
+        if not self._vb.sceneBoundingRect().contains(scene_pos):
+            return None
+        return self._vb.mapSceneToView(scene_pos)
+
+    def _on_click(self, event) -> None:
+        if event.button() != Qt.MouseButton.LeftButton or event.double():
+            return
+        pos = self._to_view(event.scenePos())
+        if pos is None or self._dataset is None:
+            return
+        x, y = pos.x(), pos.y()
+        hit = self._nearest(x, y)
+        if self._mode == ADD:
+            if self._view is not None and self._view.can_add_points:
+                self.add_requested.emit(float(np.clip(x, 0, 1)), float(np.clip(y, 0, 1)))
+        elif self._mode == REMOVE:
+            if hit is not None:
+                self._set_hover(None)
+                self.remove_requested.emit(hit)
+        elif hit is not None:
+            self.point_clicked.emit(hit)
+        else:
+            self.category_clicked.emit(self._category_at(x, y))
+        event.accept()
+
+    def _on_move(self, scene_pos) -> None:
+        pos = self._to_view(scene_pos)
+        if pos is None or self._mode == ADD:
+            self._set_hover(None)
+            return
+        self._set_hover(self._nearest(pos.x(), pos.y()))
+
+    def _set_hover(self, index: Optional[int]) -> None:
+        if index == self._hover:
+            return
+        self._hover = index
+        ds = self._dataset
+        if index is None or ds is None or index >= ds.n_samples:
+            self._hover_ring.setData(x=[], y=[])
+            self.setToolTip("")
             return
         xs, ys = self._coords()
-        ax, ay = self._axes()
-        self.setLabel("bottom", f"x{ax + 1}")
-        self.setLabel("left", f"x{ay + 1}" if self._dataset.n_dims > 1 else "")
-        pad = 0.05
-        x_lo, x_hi = float(xs.min()), float(xs.max())
-        y_lo, y_hi = float(ys.min()), float(ys.max())
-        if self._dataset.is_unit_range():
-            x_lo, x_hi, y_lo, y_hi = 0.0, 1.0, 0.0, 1.0
-        self.setXRange(x_lo - pad, x_hi + pad, padding=0)
-        self.setYRange(y_lo - pad, y_hi + pad, padding=0)
+        color = STATE_COLORS["rejected"] if self._mode == REMOVE else "#ffffff"
+        self._hover_ring.setPen(pg.mkPen(color, width=2 if self._mode == REMOVE else 1.5))
+        self._hover_ring.setData(x=[xs[index]], y=[ys[index]])
+        coords = ", ".join(f"{v:.2f}" for v in ds.data[index][:4])
+        action = "Click to remove" if self._mode == REMOVE else "Click to inspect"
+        self.setToolTip(f"Point #{index + 1} ({coords})\n{action}")
 
-    def _brush(self, category_id: int):
+    # ------------------------------------------------------------- drawing
+
+    def _brush(self, category_id: int) -> QBrush:
         brush = self._brushes.get(category_id)
         if brush is None:
-            brush = pg.mkBrush(category_color(category_id))
-            self._brushes[category_id] = brush
+            brush = self._brushes[category_id] = pg.mkBrush(category_color(category_id))
         return brush
-
-    def _clear_boxes(self) -> None:
-        for curve in self._boxes:
-            self.removeItem(curve)
-        self._boxes.clear()
 
     def _redraw(self) -> None:
         ds, view = self._dataset, self._view
-        self._clear_boxes()
-        if ds is None:
-            for s in (self._unprocessed, self._processed, self._current, self._selected):
-                s.setData(x=[], y=[])
+        if ds is None or view is None:
             return
-
-        n, d = ds.n_samples, ds.n_dims
+        n = ds.n_samples
         xs, ys = self._coords()
-        ax, ay = self._axes()
+        self._hint.setText(self._hint_text(view))
 
-        assigned = np.zeros(n, dtype=bool)
         ids = np.full(n, -1, dtype=int)
-        if view is not None and view.assignments:
-            keys = np.fromiter(view.assignments.keys(), dtype=int, count=len(view.assignments))
-            vals = np.fromiter(view.assignments.values(), dtype=int, count=len(view.assignments))
-            ok = keys < n
-            assigned[keys[ok]] = True
-            ids[keys[ok]] = vals[ok]
+        for index, cid in view.assignments.items():
+            if index < n:
+                ids[index] = cid
+        un = np.flatnonzero(ids < 0)
+        pr = np.flatnonzero(ids >= 0)
+        self._unprocessed.setData(x=xs[un], y=ys[un])
+        self._processed.setData(x=xs[pr], y=ys[pr], brush=[self._brush(int(c)) for c in ids[pr]])
 
-        un = np.flatnonzero(~assigned)
-        pr = np.flatnonzero(assigned)
-        if len(un):
-            self._unprocessed.setData(x=xs[un], y=ys[un], data=un)
+        self._ring(self._current, view.current_input, xs, ys)
+        self._ring(self._selected, view.selected_sample, xs, ys)
+        if self._hover is not None and self._hover >= n:
+            self._set_hover(None)
+
+        self._draw_regions(view)
+        self._draw_boxes(view)
+
+    def _hint_text(self, view: ExecutionView) -> str:
+        if view.n_inputs:
+            return ""
+        if self._mode == ADD:
+            return "Click anywhere to add a point"
+        return "No points yet. Pick the ⊕ tool and click here to add some,\nor load / generate a dataset."
+
+    @staticmethod
+    def _ring(item: pg.ScatterPlotItem, index: Optional[int], xs: np.ndarray, ys: np.ndarray) -> None:
+        if index is not None and 0 <= index < len(xs):
+            item.setData(x=[xs[index]], y=[ys[index]])
         else:
-            self._unprocessed.setData(x=[], y=[])
-        if len(pr):
-            brushes = [self._brush(int(c)) for c in ids[pr]]
-            self._processed.setData(x=xs[pr], y=ys[pr], brush=brushes, data=pr)
-        else:
-            self._processed.setData(x=[], y=[])
+            item.setData(x=[], y=[])
 
-        cur = view.current_input if view else None
-        if cur is not None and 0 <= cur < n:
-            self._current.setData(x=[xs[cur]], y=[ys[cur]])
-        else:
-            self._current.setData(x=[], y=[])
-
-        sel = view.selected_sample if view else None
-        if sel is not None and 0 <= sel < n:
-            self._selected.setData(x=[xs[sel]], y=[ys[sel]])
-        else:
-            self._selected.setData(x=[], y=[])
-
-        if view is not None and view.complement_coded:
-            for cat in view.categories:
-                if len(cat.weight) != 2 * d:
-                    continue
-                lo = cat.weight[:d]
-                hi = 1.0 - cat.weight[d:]
-                x0, x1 = lo[ax], hi[ax]
-                y0, y1 = (lo[ay], hi[ay]) if d > 1 else (-0.02, 0.02)
-                width = 3 if cat.id == view.selected_category else 1.5
-                curve = pg.PlotCurveItem(
-                    x=[x0, x1, x1, x0, x0], y=[y0, y0, y1, y1, y0],
-                    pen=pg.mkPen(category_color(cat.id), width=width),
-                )
-                self.addItem(curve)
-                self._boxes.append(curve)
-
-    def _on_clicked(self, *args) -> None:
-        points = next((a for a in args if isinstance(a, (list, tuple, np.ndarray))), None)
-        if points is None or len(points) == 0:
+    def _draw_regions(self, view: ExecutionView) -> None:
+        labels = view.regions
+        if labels is None or self._axes() != (0, 1):
+            self._regions.setVisible(False)
             return
-        data = points[0].data()
-        if data is not None:
-            self.sample_clicked.emit(int(data))
+        max_id = max(int(labels.max()), 0)
+        table = np.zeros((max_id + 2, 4), dtype=np.ubyte)  # last row = "no category" (transparent)
+        for cid in range(max_id + 1):
+            color = category_color(cid).lighter(115)
+            table[cid] = (color.red(), color.green(), color.blue(), 62)
+        rgba = table[np.where(labels >= 0, labels, max_id + 1)]
+        self._regions.setImage(rgba, autoLevels=False)
+        self._regions.setRect(QRectF(0.0, 0.0, 1.0, 1.0))
+        self._regions.setVisible(True)
+
+    def _draw_boxes(self, view: ExecutionView) -> None:
+        ax, ay = self._axes()
+        one_d = self._dataset.n_dims == 1
+        boxes = [c for c in view.categories if c.box is not None]
+        while len(self._rects) < len(boxes):
+            rect = QGraphicsRectItem()
+            rect.setZValue(1)
+            self.addItem(rect)
+            label = pg.TextItem("", anchor=(0, 0))
+            label.setZValue(2)
+            self.addItem(label)
+            self._rects.append(rect)
+            self._labels.append(label)
+        for rect, label in zip(self._rects[len(boxes):], self._labels[len(boxes):]):
+            rect.setVisible(False)
+            label.setVisible(False)
+
+        for cat, rect, label in zip(boxes, self._rects, self._labels):
+            lo, hi = cat.box
+            x0, x1 = float(lo[ax]), float(hi[ax])
+            y0, y1 = (-0.02, 0.02) if one_d else (float(lo[ay]), float(hi[ay]))
+            rect.setRect(QRectF(x0, y0, x1 - x0, y1 - y0))
+            rect.setPen(self._box_pen(cat, view))
+            fill = category_color(cat.id)
+            fill.setAlpha(0 if view.regions is not None else 22)
+            rect.setBrush(QBrush(fill))
+            rect.setVisible(True)
+            color = category_color(cat.id)
+            label.setText(f"C{cat.id}")
+            label.setColor(color)
+            label.setPos(x0, y1)
+            label.setVisible(True)
+
+    @staticmethod
+    def _box_pen(cat: CategoryView, view: ExecutionView) -> QPen:
+        state = view.category_states.get(cat.id)
+        if cat.id == view.selected_category:
+            pen = QPen(QColor("#ffffff"), 2.6)
+        elif state in STATE_COLORS:
+            pen = QPen(QColor(STATE_COLORS[state]), 2.6)
+            if state != "resonant":
+                pen.setStyle(Qt.PenStyle.DashLine)
+        else:
+            pen = QPen(category_color(cat.id), 1.4)
+        pen.setCosmetic(True)
+        return pen

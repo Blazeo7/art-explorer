@@ -1,31 +1,44 @@
 from __future__ import annotations
 
+import itertools
 import os
 import re
-from dataclasses import dataclass, field
-from typing import Dict, Optional, Tuple
+from dataclasses import dataclass, field, replace
+from typing import TYPE_CHECKING, Any, Dict, Optional, Sequence, Tuple
 
 import numpy as np
 
 from art.execution.events import Event
 
+if TYPE_CHECKING:
+    from gui.algorithms.base import AlgorithmAdapter
 
-@dataclass(eq=False)
+_dataset_ids = itertools.count(1)
+
+
+@dataclass(frozen=True, eq=False)
 class Dataset:
-    """Simple in-memory dataset: an (n_samples, n_dims) float matrix."""
+    """Immutable in-memory dataset: an (n_samples, n_dims) float matrix.
+
+    `uid` identifies where the dataset came from (a file, a generator run, an
+    empty canvas). Point edits keep the uid, so views can tell an edit from a
+    completely new dataset.
+    """
 
     data: np.ndarray
     name: str = "dataset"
+    uid: int = field(default_factory=lambda: next(_dataset_ids))
 
     def __post_init__(self) -> None:
         arr = np.array(self.data, dtype=float, copy=True)
         if arr.ndim == 1:
             arr = arr.reshape(-1, 1)
-        if arr.ndim != 2 or arr.shape[0] == 0 or arr.shape[1] == 0:
-            raise ValueError("Dataset must be a non-empty 2-D array")
+        if arr.ndim != 2 or arr.shape[1] == 0:
+            raise ValueError("Dataset must be a 2-D array with at least one column")
         if not np.all(np.isfinite(arr)):
             raise ValueError("Dataset must contain only finite values")
-        self.data = arr
+        arr.setflags(write=False)
+        object.__setattr__(self, "data", arr)
 
     @property
     def n_samples(self) -> int:
@@ -39,10 +52,27 @@ class Dataset:
         return bool(np.all(self.data >= 0.0) and np.all(self.data <= 1.0))
 
     def normalized(self) -> "Dataset":
+        if self.n_samples == 0:
+            return self
         lo = self.data.min(axis=0)
         span = self.data.max(axis=0) - lo
         span[span == 0.0] = 1.0
         return Dataset((self.data - lo) / span, self.name)
+
+    def with_point(self, point: Sequence[float]) -> "Dataset":
+        row = np.asarray(point, dtype=float).reshape(1, -1)
+        if row.shape[1] != self.n_dims:
+            raise ValueError(f"Point has {row.shape[1]} values, dataset has {self.n_dims} dimensions")
+        return replace(self, data=np.vstack([self.data, row]))
+
+    def without_point(self, index: int) -> "Dataset":
+        if not 0 <= index < self.n_samples:
+            raise IndexError(f"Point index {index} out of range")
+        return replace(self, data=np.delete(self.data, index, axis=0))
+
+    @classmethod
+    def empty(cls, n_dims: int = 2) -> "Dataset":
+        return cls(np.empty((0, n_dims)), "empty canvas")
 
     @classmethod
     def from_file(cls, path: str) -> "Dataset":
@@ -64,9 +94,7 @@ class Dataset:
                         continue
                     raise ValueError(f"Line {line_no}: non-numeric value")
                 if rows and len(values) != len(rows[0]):
-                    raise ValueError(
-                        f"Line {line_no}: expected {len(rows[0])} columns, got {len(values)}"
-                    )
+                    raise ValueError(f"Line {line_no}: expected {len(rows[0])} columns, got {len(values)}")
                 rows.append(values)
         if not rows:
             raise ValueError("No numeric rows found in file")
@@ -84,9 +112,7 @@ class Dataset:
     ) -> "Dataset":
         rng = np.random.default_rng(seed)
         centers = rng.uniform(0.15, 0.85, size=(n_clusters, n_dims))
-        points = np.vstack(
-            [rng.normal(c, spread, size=(per_cluster, n_dims)) for c in centers]
-        )
+        points = np.vstack([rng.normal(c, spread, size=(per_cluster, n_dims)) for c in centers])
         points = np.clip(points, 0.0, 1.0)
         if shuffle:
             rng.shuffle(points)
@@ -97,34 +123,55 @@ class Dataset:
 class CategoryView:
     id: int
     weight: np.ndarray
+    n_points: int = 0
+    box: Optional[Tuple[np.ndarray, np.ndarray]] = None  # (lower, upper) corner in input space
+
+
+@dataclass
+class InputRecord:
+    """Where one sample's processing lies in the recorded history."""
+
+    start_step: int
+    end_step: Optional[int] = None  # step that assigned the sample to a category
+    category: Optional[int] = None
 
 
 @dataclass(frozen=True)
 class ExecutionView:
-    """Immutable, algorithm-neutral snapshot of everything the panels display."""
+    """Immutable snapshot of everything the panels display.
 
-    dataset: Optional[Dataset] = None
-    status: str = "Ready"
-    phase: Optional[str] = None
+    `events` holds every recorded event (also those after `position`, which can
+    be replayed); `current_events` the events of the sample being processed at
+    `position`. `status` is one of: empty, ready, running, paused, completed.
+    """
+
+    algorithm: "AlgorithmAdapter"
+    dataset: Dataset
+    parameter_values: Dict[str, Any] = field(default_factory=dict)
+    status: str = "ready"
+    position: int = 0
+    latest_step: int = 0
     n_inputs: int = 0
+    processed: int = 0
     current_input: Optional[int] = None
-    step_number: int = 0
+    last_event: Optional[Event] = None
+    events: Tuple[Event, ...] = ()
+    current_events: Tuple[Event, ...] = ()
     categories: Tuple[CategoryView, ...] = ()
     assignments: Dict[int, int] = field(default_factory=dict)
     category_states: Dict[int, str] = field(default_factory=dict)
-    input_size: int = 0
-    complement_coded: bool = False
-    last_event: Optional[Event] = None
-    last_match: Optional[float] = None
-    last_vigilance: Optional[float] = None
-    last_passed: Optional[bool] = None
+    category_notes: Dict[int, str] = field(default_factory=dict)
+    input_vector: Optional[np.ndarray] = None
+    input_labels: Tuple[str, ...] = ()
+    regions: Optional[np.ndarray] = None
+    show_regions: bool = False
     selected_sample: Optional[int] = None
+    selected_record: Optional[InputRecord] = None
+    selected_events: Tuple[Event, ...] = ()
     selected_category: Optional[int] = None
     running: bool = False
-    can_start: bool = False
+    can_play: bool = False
     can_step: bool = False
     can_back: bool = False
-    can_pause: bool = False
-    can_run: bool = False
     can_reset: bool = False
-    config_editable: bool = True
+    can_add_points: bool = True

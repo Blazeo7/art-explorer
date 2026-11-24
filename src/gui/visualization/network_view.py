@@ -8,9 +8,10 @@ from PyQt6.QtGui import QBrush, QColor, QPainter, QPen
 from PyQt6.QtWidgets import QGraphicsEllipseItem, QGraphicsScene, QGraphicsView
 
 from gui.models import ExecutionView
-from gui.visualization.palette import STATE_COLORS, category_color
+from gui.visualization.palette import BACKGROUND, STATE_COLORS, category_color
 
 _TEXT = QColor("#cfcfcf")
+_MUTED = QColor("#8a8a8a")
 
 
 def _visible(n: int, cap: int) -> Tuple[List[int], Optional[int]]:
@@ -34,22 +35,29 @@ class _CategoryNode(QGraphicsEllipseItem):
 
 
 class NetworkView(QGraphicsView):
-    """F1 (input) and F2 (category) layers with their connections."""
+    """Input layer (F1) and category layer (F2) with their weighted connections.
 
-    category_selected = pyqtSignal(int)
+    Clicking a category node selects it (clicking it again deselects it); with a
+    category selected only its connections are drawn.
+    """
 
-    MAX_F1 = 24
-    MAX_F2 = 20
-    X1, X2 = 90.0, 430.0
-    RADIUS, DY, TOP = 9.0, 28.0, 56.0
+    category_clicked = pyqtSignal(object)  # category id or None
+
+    MAX_F1 = 16
+    MAX_F2 = 16
+    X1, X2 = 110.0, 330.0
+    RADIUS, DY, TOP = 9.0, 30.0, 46.0
 
     def __init__(self, parent=None) -> None:
         self._scene = QGraphicsScene()
         super().__init__(self._scene, parent)
         self._view: Optional[ExecutionView] = None
         self.setRenderHint(QPainter.RenderHint.Antialiasing)
-        self.setBackgroundBrush(QBrush(QColor("#0b0b0b")))
+        self.setBackgroundBrush(QBrush(QColor(BACKGROUND)))
         self.setFrameShape(QGraphicsView.Shape.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
 
     def update_view(self, view: ExecutionView) -> None:
         self._view = view
@@ -59,50 +67,54 @@ class NetworkView(QGraphicsView):
         super().resizeEvent(event)
         self._fit()
 
+    def mousePressEvent(self, event) -> None:
+        if self.itemAt(event.pos()) is None or not isinstance(self.itemAt(event.pos()), _CategoryNode):
+            if self._view is not None and self._view.selected_category is not None:
+                self._emit_later(None)
+        super().mousePressEvent(event)
+
     def _fit(self) -> None:
         rect = self._scene.sceneRect()
         if not rect.isEmpty():
             self.fitInView(rect, Qt.AspectRatioMode.KeepAspectRatio)
 
-    def _emit_later(self, category_id: int) -> None:
-        QTimer.singleShot(0, lambda: self.category_selected.emit(category_id))
+    def _emit_later(self, category_id: Optional[int]) -> None:
+        # The scene is rebuilt in response; defer so the clicked item is not deleted mid-event.
+        QTimer.singleShot(0, lambda: self.category_clicked.emit(category_id))
 
-    def _label(self, text: str, x: float, y: float, align_right: bool = False, bold=False) -> None:
+    def _on_node(self, category_id: int) -> None:
+        selected = self._view.selected_category if self._view is not None else None
+        self._emit_later(None if selected == category_id else category_id)
+
+    def _label(self, text: str, x: float, y: float, align_right: bool = False, bold: bool = False,
+               color: QColor = _TEXT, size: int = 9) -> None:
         item = self._scene.addSimpleText(text)
-        item.setBrush(QBrush(_TEXT))
+        item.setBrush(QBrush(color))
         font = item.font()
-        font.setPointSize(9)
+        font.setPointSize(size)
         font.setBold(bold)
         item.setFont(font)
         width = item.boundingRect().width()
         item.setPos(x - width if align_right else x, y - item.boundingRect().height() / 2)
 
-    def _coded_input(self, view: ExecutionView) -> Optional[np.ndarray]:
-        ds, cur = view.dataset, view.current_input
-        if ds is None or cur is None or not 0 <= cur < ds.n_samples:
-            return None
-        x = ds.data[cur]
-        coded = np.concatenate([x, 1.0 - x]) if view.complement_coded else x
-        return coded if len(coded) == view.input_size else None
-
     def _rebuild(self) -> None:
         scene = self._scene
         scene.clear()
         view = self._view
-        if view is None or view.input_size == 0:
-            self._label("No dataset loaded", 20, 20)
+        n_in = len(view.input_labels) if view is not None else 0
+        if view is None or n_in == 0:
+            self._label("No input", 20, 20, color=_MUTED)
             scene.setSceneRect(scene.itemsBoundingRect().adjusted(-20, -20, 20, 20))
             self._fit()
             return
 
         X1, X2, R, DY, TOP = self.X1, self.X2, self.RADIUS, self.DY, self.TOP
-        n_in = view.input_size
         cats = list(view.categories)
         f1_idx, f1_gap = _visible(n_in, self.MAX_F1)
         f2_idx, f2_gap = _visible(len(cats), self.MAX_F2)
         f1_slots = len(f1_idx) + (1 if f1_gap is not None else 0)
         f2_slots = len(f2_idx) + (1 if f2_gap is not None else 0) + 1
-        height = max(f1_slots, f2_slots) * DY
+        height = max(f1_slots, f2_slots, 3) * DY
 
         def slot(pos: int, gap: Optional[int]) -> int:
             return pos + (1 if gap is not None and pos >= gap else 0)
@@ -114,55 +126,66 @@ class NetworkView(QGraphicsView):
         f2_y = {j: y_of(f2_slots, slot(p, f2_gap)) for p, j in enumerate(f2_idx)}
         unc_y = y_of(f2_slots, f2_slots - 1)
 
-        self._label(f"F1 · Input layer ({n_in} nodes)", X1 - 70, 20, bold=True)
-        self._label(f"F2 · Category layer ({len(cats)} committed)", X2 - 70, 20, bold=True)
+        self._label("Input layer F1", X1, 16, bold=True, align_right=False)
+        self._label("Categories F2", X2 - 40, 16, bold=True)
 
+        selected = view.selected_category
         for j in f2_idx:
             cat = cats[j]
-            color = category_color(cat.id)
+            if selected is not None and cat.id != selected:
+                continue
+            state = view.category_states.get(cat.id)
+            base = QColor(STATE_COLORS[state]) if state and selected is None else category_color(cat.id)
+            emphasis = selected is not None or state is not None
             for i in f1_idx:
-                w = float(cat.weight[i]) if i < len(cat.weight) else 0.0
-                c = QColor(color)
-                c.setAlpha(int(25 + 215 * max(0.0, min(1.0, w))))
-                scene.addLine(X1 + R, f1_y[i], X2 - R, f2_y[j], QPen(c, 0.5 + 2.0 * w))
-        faint = QPen(QColor(120, 120, 120, 40), 0.6, Qt.PenStyle.DotLine)
-        for i in f1_idx:
-            scene.addLine(X1 + R, f1_y[i], X2 - R, unc_y, faint)
+                w = float(np.clip(cat.weight[i], 0.0, 1.0)) if i < len(cat.weight) else 0.0
+                c = QColor(base)
+                c.setAlpha(int((60 if emphasis else 18) + (195 if emphasis else 90) * w))
+                scene.addLine(X1 + R, f1_y[i], X2 - R, f2_y[j], QPen(c, 0.6 + (2.4 if emphasis else 1.2) * w))
+        if selected is None:
+            faint = QPen(QColor(120, 120, 120, 35), 0.6, Qt.PenStyle.DotLine)
+            for i in f1_idx:
+                scene.addLine(X1 + R, f1_y[i], X2 - R, unc_y, faint)
 
-        coded = self._coded_input(view)
-        half = n_in // 2
+        vec = view.input_vector if view.input_vector is not None and len(view.input_vector) == n_in else None
         for i in f1_idx:
             fill = QColor("#4e7ab0")
-            fill.setAlpha(int(50 + 205 * coded[i]) if coded is not None else 90)
+            fill.setAlpha(int(40 + 215 * vec[i]) if vec is not None else 70)
             node = scene.addEllipse(X1 - R, f1_y[i] - R, 2 * R, 2 * R, QPen(QColor("#6f8fb8"), 1.2), QBrush(fill))
-            node.setToolTip(f"F1 node {i + 1}" + (f"\nvalue = {coded[i]:.3f}" if coded is not None else ""))
-            name = f"¬x{i - half + 1}" if view.complement_coded and i >= half else f"x{i + 1}"
-            self._label(name, X1 - R - 6, f1_y[i], align_right=True)
+            value = f" = {vec[i]:.2f}" if vec is not None else ""
+            node.setToolTip(f"Input node {view.input_labels[i]}{value}\nBrighter = larger value")
+            self._label(f"{view.input_labels[i]}{value}", X1 - R - 6, f1_y[i], align_right=True)
         if f1_gap is not None:
-            self._label("⋮", X1 - 4, y_of(f1_slots, f1_gap))
+            self._label("⋮", X1 - 3, y_of(f1_slots, f1_gap))
 
         for j in f2_idx:
             cat = cats[j]
             state = view.category_states.get(cat.id)
-            if cat.id == view.selected_category:
+            if cat.id == selected:
                 pen = QPen(QColor("white"), 3)
             elif state in STATE_COLORS:
                 pen = QPen(QColor(STATE_COLORS[state]), 3)
             else:
-                pen = QPen(QColor("#222222"), 1.2)
-            node = _CategoryNode(X2, f2_y[j], R + 2, cat.id, self._emit_later)
+                pen = QPen(QColor("#202020"), 1.2)
+            node = _CategoryNode(X2, f2_y[j], R + 2, cat.id, self._on_node)
             node.setPen(pen)
-            node.setBrush(QBrush(category_color(cat.id)))
-            node.setToolTip(f"Category {cat.id} (committed)\nw = {np.round(cat.weight, 3).tolist()}")
+            fill = category_color(cat.id)
+            if selected is not None and cat.id != selected:
+                fill.setAlpha(90)
+            node.setBrush(QBrush(fill))
+            node.setToolTip(f"Category C{cat.id}: {cat.n_points} points\nClick to show only its connections")
             scene.addItem(node)
-            suffix = f"  [{state}]" if state else ""
-            self._label(f"C{cat.id}{suffix}", X2 + R + 8, f2_y[j])
+            self._label(f"C{cat.id}", X2 + R + 7, f2_y[j], bold=cat.id == selected)
+            note = view.category_notes.get(cat.id)
+            if note:
+                color = QColor(STATE_COLORS[state]) if state in STATE_COLORS else _MUTED
+                self._label(note, X2 + R + 34, f2_y[j], color=color, size=8)
         if f2_gap is not None:
-            self._label("⋮", X2 - 4, y_of(f2_slots, f2_gap))
+            self._label("⋮", X2 - 3, y_of(f2_slots, f2_gap))
 
-        unc = scene.addEllipse(X2 - R - 2, unc_y - R - 2, 2 * (R + 2), 2 * (R + 2), QPen(QColor("#777777"), 1.5, Qt.PenStyle.DashLine), QBrush(Qt.BrushStyle.NoBrush))
-        unc.setToolTip("Uncommitted node (all weights = 1)")
-        self._label("new (uncommitted)", X2 + R + 8, unc_y)
+        unc = scene.addEllipse(X2 - R - 2, unc_y - R - 2, 2 * (R + 2), 2 * (R + 2),
+                               QPen(QColor("#777777"), 1.5, Qt.PenStyle.DashLine), QBrush(Qt.BrushStyle.NoBrush))
+        unc.setToolTip("Uncommitted node: becomes a new category when no existing one fits")
 
-        scene.setSceneRect(QRectF(0, 0, X2 + 190, TOP + height + 30))
+        scene.setSceneRect(QRectF(0, 0, X2 + 130, TOP + height + 12))
         self._fit()

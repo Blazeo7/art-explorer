@@ -1,58 +1,175 @@
 from __future__ import annotations
 
-from typing import Optional
+from typing import Dict, Optional
 
-from PyQt6.QtCore import pyqtSignal
-from PyQt6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QMessageBox, QPushButton, QSpinBox
+from PyQt6.QtCore import QSize, Qt, pyqtSignal
+from PyQt6.QtWidgets import (
+    QButtonGroup,
+    QFileDialog,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QMessageBox,
+    QSlider,
+    QSpinBox,
+    QToolButton,
+)
 
 from gui.dialogs.dataset_dialog import DatasetGeneratorDialog
 from gui.models import Dataset, ExecutionView
 from gui.panels.base_panel import BasePanel
-from gui.visualization.dataset_plot import DatasetPlot
+from gui.visualization.dataset_plot import ADD, INSPECT, REMOVE, DatasetPlot
+from gui.widgets.execution_bar import ExecutionBar, tool_button
+from gui.widgets.icons import icon
+
+_MODE_HINTS = {
+    INSPECT: "Click a point to see why it joined its category · click a box to highlight a category",
+    ADD: "Click anywhere to add a point. New points are presented after the existing ones",
+    REMOVE: "Click a point to remove it. If it was already learned, the network re-learns without it",
+}
+
+
+def _text_button(icon_name: str, text: str, color: str, tooltip: str, checkable: bool = False) -> QToolButton:
+    button = QToolButton()
+    button.setIcon(icon(icon_name, color))
+    button.setIconSize(QSize(18, 18))
+    button.setText(text)
+    button.setToolTip(tooltip)
+    button.setCheckable(checkable)
+    button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+    button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+    button.setObjectName("ToolChip")
+    button.setStyleSheet(f"QToolButton#ToolChip:checked {{ border-color:{color}; color:{color}; }}")
+    return button
+
+
+def _separator() -> QFrame:
+    line = QFrame()
+    line.setFrameShape(QFrame.Shape.VLine)
+    line.setObjectName("Separator")
+    return line
 
 
 class DatasetPanel(BasePanel):
+    """The main stage: dataset tools, simulation controls, the plot and the history timeline."""
+
     dataset_loaded = pyqtSignal(object)
-    sample_selected = pyqtSignal(int)
+    clear_requested = pyqtSignal()
+    add_requested = pyqtSignal(float, float)
+    remove_requested = pyqtSignal(int)
+    sample_selected = pyqtSignal(object)
+    category_selected = pyqtSignal(object)
+    regions_toggled = pyqtSignal(bool)
+    seek_requested = pyqtSignal(int)
 
     def __init__(self, parent=None) -> None:
-        super().__init__("Dataset", "Input samples and category assignments", parent)
-        self._dataset_ref: Optional[Dataset] = None
+        super().__init__("", parent)
+        self._dims: Optional[int] = None
 
-        bar = QHBoxLayout()
-        self.load_btn = QPushButton("Load…")
-        self.generate_btn = QPushButton("Generate…")
-        bar.addWidget(self.load_btn)
-        bar.addWidget(self.generate_btn)
-        bar.addStretch(1)
-        bar.addWidget(QLabel("X"))
+        tools = QHBoxLayout()
+        tools.setSpacing(4)
+        self.load_btn = _text_button("folder", "Load", "#f1a14e", "Load a dataset from CSV / TXT / NPY (Ctrl+O)")
+        self.generate_btn = _text_button("sparkle", "Generate", "#b07cf0", "Generate random clusters (Ctrl+G)")
+        self.clear_btn = _text_button("trash", "Clear", "#bdbdbd", "Start from an empty canvas")
+        for button in (self.load_btn, self.generate_btn, self.clear_btn):
+            tools.addWidget(button)
+        tools.addSpacing(6)
+        tools.addWidget(_separator())
+        tools.addSpacing(6)
+
+        self.mode_buttons: Dict[str, QToolButton] = {
+            INSPECT: _text_button("pointer", "Inspect", "#8ab4f8", "Select points and categories (1)", True),
+            ADD: _text_button("add", "Add", "#3ddc84", "Click on the plot to add points (2)", True),
+            REMOVE: _text_button("remove", "Remove", "#ff6b6b", "Click on points to remove them (3)", True),
+        }
+        self.mode_group = QButtonGroup(self)
+        self.mode_group.setExclusive(True)
+        for mode, button in self.mode_buttons.items():
+            self.mode_group.addButton(button)
+            tools.addWidget(button)
+            button.clicked.connect(lambda _c=False, m=mode: self.set_mode(m))
+        self.mode_buttons[INSPECT].setChecked(True)
+        tools.addSpacing(6)
+        tools.addWidget(_separator())
+        tools.addSpacing(6)
+
+        self.regions_btn = _text_button("regions", "Regions", "#e5d44e",
+                                        "Colour the plane by the category each location would join (R)", True)
+        tools.addWidget(self.regions_btn)
+        self.fit_btn = tool_button("fit", "Fit the view", "#bdbdbd", 18)
+        tools.addWidget(self.fit_btn)
+        tools.addStretch(1)
+
+        self.axis_label = QLabel("Axes")
+        self.axis_label.setObjectName("Muted")
         self.x_spin = QSpinBox()
-        bar.addWidget(self.x_spin)
-        bar.addWidget(QLabel("Y"))
         self.y_spin = QSpinBox()
-        bar.addWidget(self.y_spin)
-        self.body.addLayout(bar)
+        for spin in (self.x_spin, self.y_spin):
+            spin.setPrefix("x")
+            spin.setToolTip("Dimension shown on this axis")
+        tools.addWidget(self.axis_label)
+        tools.addWidget(self.x_spin)
+        tools.addWidget(self.y_spin)
+        self.body.addLayout(tools)
 
-        self.info_label = QLabel("No dataset")
-        self.info_label.setObjectName("PanelSubtitle")
-        self.body.addWidget(self.info_label)
+        self.execution = ExecutionBar()
+        self.body.addWidget(self.execution)
 
         self.plot = DatasetPlot()
-        self.plot.setMinimumHeight(180)
+        self.plot.setMinimumHeight(240)
         self.body.addWidget(self.plot, 1)
 
-        legend = QLabel("○ unprocessed   ● assigned to category (colour)   ◯ current input   ▢ selected")
-        legend.setObjectName("PanelSubtitle")
-        self.body.addWidget(legend)
+        timeline = QHBoxLayout()
+        history = QLabel("History")
+        history.setObjectName("Muted")
+        history.setToolTip("Drag to travel through every recorded step")
+        timeline.addWidget(history)
+        self.timeline = QSlider(Qt.Orientation.Horizontal)
+        self.timeline.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.timeline.setToolTip("Drag to travel through every recorded step")
+        timeline.addWidget(self.timeline, 1)
+        self.timeline_label = QLabel("0 / 0")
+        self.timeline_label.setObjectName("Muted")
+        self.timeline_label.setMinimumWidth(80)
+        self.timeline_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        timeline.addWidget(self.timeline_label)
+        self.body.addLayout(timeline)
+
+        self.hint = QLabel(_MODE_HINTS[INSPECT])
+        self.hint.setObjectName("Hint")
+        self.body.addWidget(self.hint)
 
         self.load_btn.clicked.connect(self.prompt_load)
         self.generate_btn.clicked.connect(self.prompt_generate)
+        self.clear_btn.clicked.connect(self.clear_requested)
+        self.regions_btn.toggled.connect(self.regions_toggled)
+        self.fit_btn.clicked.connect(self.plot.fit)
         self.x_spin.valueChanged.connect(self._axes_changed)
         self.y_spin.valueChanged.connect(self._axes_changed)
-        self.plot.sample_clicked.connect(self.sample_selected)
+        self.timeline.valueChanged.connect(self._timeline_moved)
+        self.plot.point_clicked.connect(lambda index: self.sample_selected.emit(index))
+        self.plot.category_clicked.connect(self._on_empty_click)
+        self.plot.add_requested.connect(self.add_requested)
+        self.plot.remove_requested.connect(self.remove_requested)
+
+    # ------------------------------------------------------------------ API
+
+    def set_mode(self, mode: str) -> None:
+        button = self.mode_buttons[mode]
+        if not button.isEnabled():
+            return
+        button.setChecked(True)
+        self.plot.set_mode(mode)
+        self.hint.setText(_MODE_HINTS[mode])
+
+    def toggle_regions(self) -> None:
+        if self.regions_btn.isEnabled():
+            self.regions_btn.toggle()
 
     def prompt_load(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Load dataset", "", "Datasets (*.csv *.txt *.tsv *.dat *.npy);;All files (*)")
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Load dataset", "", "Datasets (*.csv *.txt *.tsv *.dat *.npy);;All files (*)"
+        )
         if not path:
             return
         try:
@@ -61,7 +178,10 @@ class DatasetPanel(BasePanel):
             QMessageBox.warning(self, "Cannot load dataset", str(exc))
             return
         if not dataset.is_unit_range():
-            answer = QMessageBox.question(self, "Normalize dataset?", "Fuzzy ART requires values in [0, 1].\nApply min-max normalization per feature?")
+            answer = QMessageBox.question(
+                self, "Normalize dataset?",
+                "ART needs values in [0, 1].\nScale every feature to [0, 1] (min-max normalization)?",
+            )
             if answer != QMessageBox.StandardButton.Yes:
                 return
             dataset = dataset.normalized()
@@ -74,30 +194,49 @@ class DatasetPanel(BasePanel):
 
     def update_view(self, view: ExecutionView) -> None:
         ds = view.dataset
-        if ds is not self._dataset_ref:
-            self._dataset_ref = ds
-            self._configure_for(ds)
-        if ds is None:
-            self.info_label.setText("No dataset — load or generate one.")
-        else:
-            self.info_label.setText(f"{ds.name} · {ds.n_samples} samples · {ds.n_dims} dimensions · processed {len(view.assignments)} / {ds.n_samples}")
-        for w in (self.load_btn, self.generate_btn):
-            w.setEnabled(view.config_editable)
+        if ds.n_dims != self._dims:
+            self._configure_axes(ds.n_dims)
+
+        add_btn = self.mode_buttons[ADD]
+        add_btn.setEnabled(view.can_add_points)
+        add_btn.setToolTip("Click on the plot to add points (2)" if view.can_add_points
+                           else "Adding points needs a 2-D dataset")
+        if add_btn.isChecked() and not view.can_add_points:
+            self.set_mode(INSPECT)
+        self.regions_btn.setEnabled(ds.n_dims == 2)
+
+        self.execution.update_view(view)
         self.plot.update_view(view)
 
-    def _configure_for(self, ds: Optional[Dataset]) -> None:
-        dims = ds.n_dims if ds else 1
+        self.timeline.blockSignals(True)
+        self.timeline.setRange(0, view.latest_step)
+        self.timeline.setValue(view.position)
+        self.timeline.blockSignals(False)
+        self.timeline.setEnabled(view.latest_step > 0)
+        self.timeline_label.setText(f"{view.position} / {view.latest_step}")
+
+    # ------------------------------------------------------------- internals
+
+    def _configure_axes(self, dims: int) -> None:
+        self._dims = dims
         for spin in (self.x_spin, self.y_spin):
             spin.blockSignals(True)
             spin.setRange(1, dims)
         self.x_spin.setValue(1)
         self.y_spin.setValue(min(2, dims))
-        self.x_spin.setEnabled(dims > 2)
-        self.y_spin.setEnabled(dims > 2)
         for spin in (self.x_spin, self.y_spin):
             spin.blockSignals(False)
+        many = dims > 2
+        for widget in (self.axis_label, self.x_spin, self.y_spin):
+            widget.setVisible(many)
         self.plot.set_axes(self.x_spin.value() - 1, self.y_spin.value() - 1)
-        self.plot.set_dataset(ds)
 
     def _axes_changed(self) -> None:
         self.plot.set_axes(self.x_spin.value() - 1, self.y_spin.value() - 1)
+
+    def _timeline_moved(self, value: int) -> None:
+        self.seek_requested.emit(value)
+
+    def _on_empty_click(self, category_id) -> None:
+        self.sample_selected.emit(None)
+        self.category_selected.emit(category_id)

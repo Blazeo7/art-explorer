@@ -1,0 +1,152 @@
+import numpy as np
+import pytest
+
+pytest.importorskip("PyQt6")
+from PyQt6.QtWidgets import QApplication  # noqa: E402
+
+from gui.algorithms import FuzzyARTAdapter  # noqa: E402
+from gui.controllers.application_controller import ApplicationController  # noqa: E402
+from gui.models import Dataset  # noqa: E402
+
+POINTS = [[0.2, 0.8], [0.21, 0.79], [0.9, 0.1], [0.88, 0.12]]
+
+
+@pytest.fixture(scope="module")
+def app():
+    return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture
+def controller(app):
+    c = ApplicationController()
+    c.set_dataset(Dataset(np.array(POINTS), "test"))
+    errors = []
+    c.error_occurred.connect(errors.append)
+    c.errors = errors
+    return c
+
+
+def test_initial_view(controller):
+    view = controller.view()
+    assert view.status == "ready"
+    assert view.n_inputs == 4
+    assert view.position == 0
+    assert view.algorithm.key == FuzzyARTAdapter.key
+
+
+def test_run_to_end_assigns_every_point(controller):
+    controller.run_to_end()
+    view = controller.view()
+    assert view.status == "completed"
+    assert view.processed == 4
+    assert view.assignments == {0: 0, 1: 0, 2: 1, 3: 1}
+    assert {c.id: c.n_points for c in view.categories} == {0: 2, 1: 2}
+    assert all(c.box is not None for c in view.categories)
+
+
+def test_seek_keeps_recorded_future(controller):
+    controller.run_to_end()
+    latest = controller.view().latest_step
+    controller.seek(3)
+    view = controller.view()
+    assert view.position == 3
+    assert view.latest_step == latest
+    assert len(view.events) == latest
+    assert view.processed == 1
+
+
+def test_add_point_after_completion(controller):
+    controller.run_to_end()
+    controller.add_point((0.5, 0.5))
+    view = controller.view()
+    assert view.n_inputs == 5
+    assert view.status == "paused"
+    assert view.selected_sample == 4
+    controller.run_to_end()
+    assert 4 in controller.view().assignments
+
+
+def test_add_point_is_clipped_to_unit_square(controller):
+    controller.add_point((1.4, -0.2))
+    assert controller.view().dataset.data[-1].tolist() == [1.0, 0.0]
+
+
+def test_remove_learned_point_relearns(controller):
+    controller.run_to_end()
+    controller.remove_point(0)
+    view = controller.view()
+    assert view.n_inputs == 3
+    assert view.processed == 3
+    assert view.status == "completed"
+    assert view.assignments == {0: 0, 1: 1, 2: 1}
+
+
+def test_remove_point_shifts_selection(controller):
+    controller.select_sample(3)
+    controller.remove_point(1)
+    assert controller.view().selected_sample == 2
+    controller.remove_point(2)
+    assert controller.view().selected_sample is None
+
+
+def test_parameter_change_keeps_progress(controller):
+    controller.run_to_end()
+    assert controller.set_parameters({"rho": 0.0})
+    view = controller.view()
+    assert view.processed == 4
+    assert len(view.categories) == 1, "vigilance 0 accepts everything into one category"
+    assert view.parameter_values["rho"] == 0.0
+
+
+def test_invalid_parameters_rejected(controller):
+    assert not controller.set_parameters({"beta": 0.0})
+    assert controller.errors
+    assert controller.view().parameter_values["beta"] == 1.0
+
+
+def test_show_decision_runs_until_decided(controller):
+    controller.show_decision(2)
+    view = controller.view()
+    record = view.selected_record
+    assert view.selected_sample == 2
+    assert record.end_step == view.position
+    assert view.assignments[2] == record.category
+    assert view.processed == 3
+
+
+def test_replay_sample_goes_before_presentation(controller):
+    controller.run_to_end()
+    controller.select_sample(2)
+    start = controller.view().selected_record.start_step
+    controller.replay_sample(2)
+    view = controller.view()
+    assert view.position == start - 1
+    assert view.selected_events == ()
+    assert 2 not in view.assignments
+    assert view.processed == 2
+
+
+def test_selected_events_explain_decision(controller):
+    controller.run_to_end()
+    controller.select_sample(1)
+    view = controller.view()
+    story = view.algorithm.decision_story(view.selected_events)
+    assert any("accepted" in line.text for line in story)
+    assert view.algorithm.match_value(view.selected_events) is not None
+
+
+def test_regions_map(controller):
+    controller.run_to_end()
+    controller.set_show_regions(True)
+    regions = controller.view().regions
+    assert regions is not None and regions.ndim == 2
+    assert set(np.unique(regions)) <= {-1, 0, 1}
+
+
+def test_empty_canvas(controller):
+    controller.clear_dataset()
+    view = controller.view()
+    assert view.status == "empty"
+    assert not view.can_play
+    controller.add_point((0.4, 0.4))
+    assert controller.view().status == "ready"

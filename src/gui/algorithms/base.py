@@ -1,0 +1,133 @@
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+
+import numpy as np
+
+from art.algorithms.base import BaseART
+from art.execution.events import Event
+
+
+@dataclass(frozen=True)
+class ParameterSpec:
+    """Describes one algorithm parameter so the GUI can build an editor for it."""
+
+    key: str
+    label: str
+    symbol: str = ""
+    hint: str = ""
+    kind: str = "float"  # "float" or "bool"
+    default: Any = 0.0
+    minimum: float = 0.0
+    maximum: float = 1.0
+    step: float = 0.01
+    decimals: int = 2
+    slider: bool = True
+
+
+@dataclass(frozen=True)
+class PhaseSpec:
+    """One stage of the algorithm, shown in the phase strip."""
+
+    key: str
+    label: str
+    hint: str
+    tone: str = "active"  # active | rejected | resonant
+
+
+@dataclass(frozen=True)
+class StoryLine:
+    """One line of a sample's decision story (shown in the point inspector)."""
+
+    text: str
+    tone: str = "neutral"  # neutral | active | rejected | resonant
+    step: Optional[int] = None
+
+
+class AlgorithmAdapter(ABC):
+    """Everything the GUI needs to know about one ART algorithm.
+
+    The controller and panels are algorithm-neutral; they ask the adapter how
+    to create the algorithm, which parameters it has, and how to explain its
+    events. Register new adapters in `gui.algorithms.ALGORITHMS`.
+    """
+
+    key: str = ""
+    name: str = ""
+    summary: str = ""
+    explanation_html: str = ""
+    parameters: Tuple[ParameterSpec, ...] = ()
+    phases: Tuple[PhaseSpec, ...] = ()
+
+    # ------------------------------------------------------------- creation
+
+    @abstractmethod
+    def create(self) -> BaseART:
+        """Return a new, uninitialized algorithm instance."""
+
+    @abstractmethod
+    def build_parameters(self, values: Mapping[str, Any]) -> Any:
+        """Turn editor values into the algorithm's parameter object (may raise ValueError)."""
+
+    def default_values(self) -> Dict[str, Any]:
+        return {p.key: p.default for p in self.parameters}
+
+    # ---------------------------------------------------------- event meaning
+
+    @abstractmethod
+    def assignment(self, event: Event) -> Optional[int]:
+        """Category the event's input was finally assigned to, if this event decides it."""
+
+    @abstractmethod
+    def event_phase(self, event: Event) -> Optional[str]:
+        """Key of the PhaseSpec the event belongs to."""
+
+    @abstractmethod
+    def describe_event(self, event: Event) -> str:
+        """One plain-language sentence about the event."""
+
+    def event_details(self, event: Event) -> str:
+        """Technical details (tooltip)."""
+        extra = "\n".join(f"{k} = {v}" for k, v in event.data.items())
+        return f"{event.type_name}\n{extra}" if extra else event.type_name
+
+    def event_tone(self, event: Event) -> str:
+        phase = self.event_phase(event)
+        for spec in self.phases:
+            if spec.key == phase:
+                return spec.tone
+        return "neutral"
+
+    @abstractmethod
+    def category_states(self, events: Sequence[Event]) -> Dict[int, str]:
+        """State of each category (active/rejected/resonant) given the events of the current input."""
+
+    def category_notes(self, events: Sequence[Event]) -> Dict[int, str]:
+        """Short per-category annotations (e.g. choice values) for the current input."""
+        return {}
+
+    @abstractmethod
+    def decision_story(self, events: Sequence[Event]) -> List[StoryLine]:
+        """Plain-language explanation of how one input was classified."""
+
+    def match_value(self, events: Sequence[Event]) -> Optional[float]:
+        """Match value of the category that finally accepted the input."""
+        return None
+
+    # -------------------------------------------------------------- geometry
+
+    def category_box(self, weight: np.ndarray, n_dims: int, parameters: Any) -> Optional[Tuple[np.ndarray, np.ndarray]]:
+        """Axis-aligned region a category covers in input space, if it has one."""
+        return None
+
+    def input_vector(self, x: np.ndarray, parameters: Any) -> np.ndarray:
+        """Vector presented to the input layer for a raw sample."""
+        return np.asarray(x, dtype=float)
+
+    def input_labels(self, n_dims: int, parameters: Any) -> List[str]:
+        return [f"x{i + 1}" for i in range(n_dims)]
+
+    def describe_category(self, category, n_dims: int) -> str:
+        return f"C{category.id} · {category.n_points} points"

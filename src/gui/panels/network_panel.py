@@ -1,41 +1,64 @@
 from __future__ import annotations
 
-import numpy as np
 from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtWidgets import QLabel
 
 from gui.models import ExecutionView
 from gui.panels.base_panel import BasePanel
 from gui.visualization.network_view import NetworkView
+from gui.visualization.palette import TONE_COLORS, category_hex
+from gui.widgets.phase_strip import PhaseStrip
 
 
 class NetworkPanel(BasePanel):
-    category_selected = pyqtSignal(int)
+    """Algorithm stage, the network itself and a plain-language note on the last step."""
+
+    category_selected = pyqtSignal(object)  # category id or None
 
     def __init__(self, parent=None) -> None:
-        super().__init__("Network", "Input nodes and category nodes", parent)
+        super().__init__("Network", parent)
+        self.phases = PhaseStrip()
+        self.body.addWidget(self.phases)
+
+        self.now_label = QLabel("")
+        self.now_label.setObjectName("NowLabel")
+        self.now_label.setWordWrap(True)
+        self.now_label.setMinimumHeight(36)
+        self.body.addWidget(self.now_label)
+
         self.view = NetworkView()
-        self.view.setMinimumHeight(180)
+        self.view.setMinimumHeight(160)
         self.body.addWidget(self.view, 1)
 
-        self.summary_label = QLabel("")
-        self.summary_label.setObjectName("PanelSubtitle")
-        self.body.addWidget(self.summary_label)
-
-        self.details_label = QLabel("Click a category node to inspect it.")
+        self.details_label = QLabel("")
+        self.details_label.setObjectName("Hint")
         self.details_label.setWordWrap(True)
-        self.details_label.setObjectName("PanelSubtitle")
         self.body.addWidget(self.details_label)
 
-        self.view.category_selected.connect(self.category_selected)
+        self.view.category_clicked.connect(self.category_selected)
 
     def update_view(self, view: ExecutionView) -> None:
+        adapter = view.algorithm
+        self.phases.set_phases(adapter.phases)
+        event = view.last_event
+        self.phases.set_current(adapter.event_phase(event) if event is not None else None)
+
+        if event is None:
+            text = "Press <b>Play</b> or <b>Step</b> to present the points one by one." if view.n_inputs else \
+                "Add or generate some points to start."
+        else:
+            color = TONE_COLORS.get(adapter.event_tone(event), TONE_COLORS["neutral"])
+            text = (f"<span style='color:#8a8a8a'>Point #{event.input_index + 1}:</span> "
+                    f"<span style='color:{color}'>{adapter.describe_event(event)}</span>")
+        self.now_label.setText(text)
+        self.now_label.setToolTip(adapter.event_details(event) if event is not None else "")
+
         self.view.update_view(view)
-        self.summary_label.setText(f"F1: {view.input_size} nodes · F2: {len(view.categories)} committed + 1 uncommitted")
+
         cat = next((c for c in view.categories if c.id == view.selected_category), None)
         if cat is None:
-            self.details_label.setText("Click a category node to inspect it.")
-            return
-        n_assigned = sum(1 for c in view.assignments.values() if c == cat.id)
-        weights = np.array2string(cat.weight, precision=3, max_line_width=90, threshold=16)
-        self.details_label.setText(f"Category C{cat.id} (committed) · {n_assigned} samples assigned\nw = {weights}")
+            self.details_label.setText(f"{len(view.categories)} categories · click one to see only its connections"
+                                       if view.categories else "")
+        else:
+            desc = adapter.describe_category(cat, view.dataset.n_dims)
+            self.details_label.setText(f"<span style='color:{category_hex(cat.id)}'>■</span> {desc}")

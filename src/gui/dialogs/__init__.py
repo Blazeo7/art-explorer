@@ -1,4 +1,4 @@
 from gui.dialogs.dataset_dialog import DatasetGeneratorDialog
-from gui.dialogs.parameter_dialog import ParameterDialog
+from gui.dialogs.help_dialog import HelpDialog
 
-__all__ = ["DatasetGeneratorDialog", "ParameterDialog"]
+__all__ = ["DatasetGeneratorDialog", "HelpDialog"]

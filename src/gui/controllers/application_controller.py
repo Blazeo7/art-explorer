@@ -1,189 +1,273 @@
 from __future__ import annotations
 
-from typing import Callable, Dict, List, Optional
+import time
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 
 from art.algorithms.base import BaseART
-from art.algorithms.fuzzy_art import FuzzyART
 from art.execution import Event, ExecutionEngine, ExecutionStatus
-from gui.models import CategoryView, Dataset, ExecutionView
+from gui.algorithms import ALGORITHMS, AlgorithmAdapter
+from gui.models import CategoryView, Dataset, ExecutionView, InputRecord
 
-_SELECTED_EVENTS = {"CATEGORY_SELECTED", "VIGILANCE_TESTED"}
-_REJECTED_EVENT = "CATEGORY_REJECTED"
-_RESONANT_EVENTS = {"RESONANCE", "WEIGHTS_UPDATED", "CATEGORY_CREATED"}
-_ASSIGNING_EVENTS = {"WEIGHTS_UPDATED", "CATEGORY_CREATED"}
-_ERRORS = (ValueError, RuntimeError, TypeError)
+_ERRORS = (ValueError, RuntimeError, TypeError, IndexError)
+REGION_RESOLUTION = 160
+_FAST_TICK_BUDGET = 0.015  # seconds of stepping per timer tick at maximum speed
 
 
 class ApplicationController(QObject):
-    """Connects GUI panels with the Execution Engine. Contains no ART mathematics."""
+    """Connects the panels with the execution engine. Contains no ART mathematics.
+
+    Algorithm-specific knowledge comes from the active `AlgorithmAdapter`.
+    After every change it emits an immutable `ExecutionView`.
+    """
 
     view_changed = pyqtSignal(object)
-    events_logged = pyqtSignal(object)
-    event_reverted = pyqtSignal(object)
-    log_cleared = pyqtSignal()
     notice = pyqtSignal(str)
     error_occurred = pyqtSignal(str)
 
-    def __init__(self, algorithm_factory: Optional[Callable[[], BaseART]] = None, parent: Optional[QObject] = None) -> None:
+    def __init__(self, algorithms: Sequence[AlgorithmAdapter] = ALGORITHMS, parent: Optional[QObject] = None) -> None:
         super().__init__(parent)
-        self._algorithm: BaseART = (algorithm_factory or FuzzyART)()
+        if not algorithms:
+            raise ValueError("at least one algorithm is required")
+        self._adapters: Dict[str, AlgorithmAdapter] = {a.key: a for a in algorithms}
+        self._adapter: AlgorithmAdapter = algorithms[0]
+        self._values: Dict[str, Any] = self._adapter.default_values()
+        self._parameters: Any = self._adapter.build_parameters(self._values)
+        self._dataset: Dataset = Dataset.empty()
+        self._algorithm: BaseART = self._adapter.create()
         self._engine = ExecutionEngine(self._algorithm)
-        self._parameters = None
-        self._dataset: Optional[Dataset] = None
-        self._log: List[Event] = []
-        self._assignments: Dict[int, int] = {}
+        self._events: List[Event] = []
+        self._records: Dict[int, InputRecord] = {}
         self._selected_sample: Optional[int] = None
         self._selected_category: Optional[int] = None
+        self._show_regions = False
+        self._region_cache: Tuple[Any, Optional[np.ndarray]] = (None, None)
         self._timer = QTimer(self)
-        self._timer.setInterval(200)
+        self._timer.setInterval(250)
         self._timer.timeout.connect(self._on_tick)
+        self._rebuild(target_inputs=0)
+
+    # ------------------------------------------------------------ configuration
+
+    @property
+    def algorithms(self) -> List[AlgorithmAdapter]:
+        return list(self._adapters.values())
+
+    def set_algorithm(self, key: str) -> None:
+        adapter = self._adapters.get(key)
+        if adapter is None:
+            self._fail(f"Unknown algorithm '{key}'")
+            return
+        if adapter is self._adapter:
+            return
+        self._adapter = adapter
+        self._values = adapter.default_values()
+        self._parameters = adapter.build_parameters(self._values)
+        self._selected_category = None
+        self._rebuild(target_inputs=self._engine.inputs_completed)
+        self.notice.emit(f"Switched to {adapter.name}")
+        self._emit_view()
+
+    def set_parameters(self, values: Mapping[str, Any]) -> bool:
+        merged = {**self._values, **values}
+        try:
+            parameters = self._adapter.build_parameters(merged)
+        except _ERRORS as exc:
+            self._fail(str(exc))
+            self._emit_view()
+            return False
+        if merged == self._values:
+            return True
+        self._values = merged
+        self._parameters = parameters
+        progress = self._engine.inputs_completed
+        self._rebuild(target_inputs=progress)
+        if progress:
+            self.notice.emit(f"Parameters changed: re-learned the first {progress} points with the new settings")
+        self._emit_view()
+        return True
 
     def set_delay(self, milliseconds: int) -> None:
         self._timer.setInterval(max(0, int(milliseconds)))
 
-    def apply_parameters(self, parameters, silent: bool = False) -> bool:
-        if not self._config_editable():
-            self._fail("Parameters cannot be changed while execution is in progress. Reset first.")
-            return False
-        try:
-            self._algorithm.initialize(parameters)
-        except _ERRORS as exc:
-            self._fail(str(exc))
-            return False
-        self._parameters = parameters
-        self._discard_execution()
-        if not silent:
-            self.notice.emit("Parameters applied")
-        self._emit_view()
-        return True
+    # ------------------------------------------------------------------ dataset
 
     def set_dataset(self, dataset: Dataset) -> bool:
-        if not self._config_editable():
-            self._fail("The dataset cannot be changed while execution is in progress. Reset first.")
-            return False
         if not dataset.is_unit_range():
             self._fail("Dataset values must lie in [0, 1]. Normalize the dataset first.")
             return False
+        self._timer.stop()
         self._dataset = dataset
         self._selected_sample = None
-        self._discard_execution()
-        self.notice.emit(f"Dataset '{dataset.name}' loaded ({dataset.n_samples} samples)")
+        self._selected_category = None
+        self._rebuild(target_inputs=0)
+        self.notice.emit(f"Dataset '{dataset.name}' loaded ({dataset.n_samples} points)")
         self._emit_view()
         return True
 
-    def select_sample(self, index: int) -> None:
+    def clear_dataset(self) -> None:
+        self.set_dataset(Dataset.empty(self._dataset.n_dims if self._dataset.n_dims <= 2 else 2))
+        self.notice.emit("Canvas cleared. Click on the plot to add points.")
+
+    def add_point(self, coordinates: Sequence[float]) -> None:
+        point = np.clip(np.asarray(coordinates, dtype=float), 0.0, 1.0)
+        try:
+            dataset = self._dataset.with_point(point)
+            index = self._engine.add_sample(point)
+        except _ERRORS as exc:
+            self._fail(str(exc))
+            return
+        self._dataset = dataset
         self._selected_sample = index
         self._emit_view()
 
-    def select_category(self, category_id: int) -> None:
+    def remove_point(self, index: int) -> None:
+        if not 0 <= index < self._dataset.n_samples:
+            return
+        progress = self._engine.inputs_completed
+        was_processed = index < progress
+        try:
+            self._engine.remove_sample(index)
+        except _ERRORS as exc:
+            self._fail(str(exc))
+            return
+        self._dataset = self._dataset.without_point(index)
+        self._resync()
+        if was_processed:
+            self._advance_until(lambda: self._engine.inputs_completed >= progress - 1)
+            self.notice.emit(f"Point #{index + 1} removed; the network re-learned without it")
+        if self._selected_sample is not None:
+            if self._selected_sample == index:
+                self._selected_sample = None
+            elif self._selected_sample > index:
+                self._selected_sample -= 1
+        self._emit_view()
+
+    # ---------------------------------------------------------------- selection
+
+    def select_sample(self, index: Optional[int]) -> None:
+        if index is not None and not 0 <= index < self._dataset.n_samples:
+            index = None
+        self._selected_sample = index
+        self._emit_view()
+
+    def select_category(self, category_id: Optional[int]) -> None:
         self._selected_category = category_id
         self._emit_view()
 
-    def start(self) -> None:
-        if not self._ensure_started():
+    def set_show_regions(self, enabled: bool) -> None:
+        self._show_regions = bool(enabled)
+        self._emit_view()
+
+    # ---------------------------------------------------------------- execution
+
+    def toggle_play(self) -> None:
+        if self._timer.isActive():
+            self.pause()
+        else:
+            self.play()
+
+    def play(self) -> None:
+        if self._dataset.n_samples == 0:
+            self.notice.emit("Add some points first")
             return
         if self._engine.state.status == ExecutionStatus.COMPLETED:
-            self.notice.emit("Execution already completed")
+            self.notice.emit("All points are processed. Add points or reset to run again.")
             return
         self._timer.start()
         self._emit_view()
 
+    def pause(self) -> None:
+        self._timer.stop()
+        self._emit_view()
+
     def step(self) -> None:
-        if self._timer.isActive() or not self._ensure_started():
-            return
+        self._timer.stop()
         self._do_step()
         self._emit_view()
 
-    def pause(self) -> None:
-        self._timer.stop()
-        if self._engine.state.status != ExecutionStatus.IDLE:
-            self._engine.pause()
-        self._emit_view()
-
-    def run_to_completion(self) -> None:
-        if not self._ensure_started():
-            return
-        self._timer.stop()
-        try:
-            events = self._engine.run_to_completion()
-        except _ERRORS as exc:
-            self._fail(str(exc))
-            self._emit_view()
-            return
-        self._record(events)
-        self._emit_view()
-
     def step_back(self) -> None:
-        if self._timer.isActive():
-            return
-        try:
-            reverted = self._engine.step_back()
-        except _ERRORS as exc:
-            self._fail(str(exc))
-            return
-        if reverted is None:
-            self.notice.emit("Already at the initial state")
-            return
-        if self._log:
-            self._log.pop()
-        if reverted.type_name in _ASSIGNING_EVENTS:
-            self._assignments.pop(reverted.input_index, None)
-        self.event_reverted.emit(reverted)
+        self._timer.stop()
+        if self._engine.step_back() is None:
+            self.notice.emit("Already at the beginning")
+        self._emit_view()
+
+    def run_to_end(self) -> None:
+        self._timer.stop()
+        self._advance_until(lambda: False)
         self._emit_view()
 
     def reset(self) -> None:
         self._timer.stop()
-        if self._engine.state.status != ExecutionStatus.IDLE:
-            try:
-                self._engine.reset()
-            except _ERRORS as exc:
-                self._fail(str(exc))
-        self._log.clear()
-        self._assignments.clear()
-        self._selected_category = None
-        self.log_cleared.emit()
+        if self._engine.position:
+            self._engine.seek(0)
+        self._emit_view()
+
+    def seek(self, step: int) -> None:
+        self._timer.stop()
+        step = max(0, min(int(step), self._engine.latest_step))
+        if step != self._engine.position:
+            self._engine.seek(step)
+        self._emit_view()
+
+    def replay_sample(self, index: int) -> None:
+        """Go to the moment just before the sample is presented."""
+        record = self._records.get(index)
+        if record is None:
+            self.notice.emit("This point has not been presented yet")
+            return
+        self.seek(record.start_step - 1)
+
+    def show_decision(self, index: int) -> None:
+        """Go to the step that decided the sample's category, running the simulation if needed."""
+        self._timer.stop()
+        record = self._records.get(index)
+        if record is None or record.end_step is None:
+            if not self._advance_until(lambda: self._is_decided(index)):
+                self.notice.emit("The simulation ended before this point was decided")
+            record = self._records.get(index)
+        if record is not None and record.end_step is not None and record.end_step != self._engine.position:
+            self._engine.seek(record.end_step)
+        self._selected_sample = index
         self._emit_view()
 
     def view(self) -> ExecutionView:
         return self._build_view()
 
+    # ---------------------------------------------------------------- internals
+
     def _fail(self, message: str) -> None:
         self.error_occurred.emit(message)
 
-    def _config_editable(self) -> bool:
-        st = self._engine.state
-        return not self._timer.isActive() and (st.status == ExecutionStatus.IDLE or st.step_number == 0)
+    def _is_decided(self, index: int) -> bool:
+        record = self._records.get(index)
+        return record is not None and record.end_step is not None
 
-    def _discard_execution(self) -> None:
-        self._timer.stop()
-        self._algorithm.reset()
-        self._engine = ExecutionEngine(self._algorithm)
-        self._log.clear()
-        self._assignments.clear()
-        self._selected_category = None
-        self.log_cleared.emit()
+    def _rebuild(self, target_inputs: int) -> None:
+        """Fresh algorithm + engine on the current dataset, run until `target_inputs` are processed."""
+        algorithm = self._adapter.create()
+        algorithm.initialize(self._parameters)
+        engine = ExecutionEngine(algorithm)
+        engine.start(self._dataset.data)
+        self._algorithm, self._engine = algorithm, engine
+        self._resync()
+        if target_inputs > 0:
+            self._advance_until(lambda: engine.inputs_completed >= target_inputs)
 
-    def _ensure_started(self) -> bool:
-        if self._engine.state.status != ExecutionStatus.IDLE:
-            return True
-        if self._dataset is None:
-            self._fail("Load or generate a dataset first.")
-            return False
-        if self._parameters is None:
-            self._fail("Apply the algorithm parameters first.")
-            return False
+    def _advance_until(self, done) -> bool:
+        """Step until `done()` is true or nothing is left. Returns done()."""
         try:
-            self._engine.start(self._dataset.data)
+            while not done():
+                if self._engine.step() is None:
+                    break
+                self._sync_new()
         except _ERRORS as exc:
+            self._timer.stop()
             self._fail(str(exc))
-            return False
-        self._log.clear()
-        self._assignments.clear()
-        self.log_cleared.emit()
-        return True
+        self._sync_new()
+        return bool(done())
 
     def _do_step(self) -> bool:
         try:
@@ -192,91 +276,147 @@ class ApplicationController(QObject):
             self._timer.stop()
             self._fail(str(exc))
             return False
-        if event is None:
-            return False
-        self._record([event])
-        return True
+        self._sync_new()
+        return event is not None
 
     def _on_tick(self) -> None:
-        advanced = self._do_step()
-        if not advanced or self._engine.state.status == ExecutionStatus.COMPLETED:
+        if self._timer.interval() == 0:
+            deadline = time.perf_counter() + _FAST_TICK_BUDGET
+            while time.perf_counter() < deadline and self._do_step():
+                pass
+        else:
+            self._do_step()
+        if self._engine.state.status == ExecutionStatus.COMPLETED:
             self._timer.stop()
         self._emit_view()
 
-    def _record(self, events: List[Event]) -> None:
-        if not events:
-            return
-        for e in events:
-            self._log.append(e)
-            if e.type_name in _ASSIGNING_EVENTS and e.category_id is not None:
-                self._assignments[e.input_index] = e.category_id
-        self.events_logged.emit(list(events))
+    def _resync(self) -> None:
+        """Rebuild the event cache and input records from the engine history."""
+        self._events = []
+        self._records = {}
+        self._sync_new()
+
+    def _sync_new(self) -> None:
+        history = self._engine.history
+        for step in range(len(self._events) + 1, len(history)):
+            event = history.get(step).event
+            self._events.append(event)
+            record = self._records.get(event.input_index)
+            if record is None:
+                record = self._records[event.input_index] = InputRecord(start_step=event.step)
+            category = self._adapter.assignment(event)
+            if category is not None:
+                record.end_step = event.step
+                record.category = category
 
     def _emit_view(self) -> None:
         self.view_changed.emit(self._build_view())
 
-    def _status_text(self) -> str:
+    def _status(self) -> str:
+        if self._dataset.n_samples == 0:
+            return "empty"
         if self._timer.isActive():
-            return "Running"
-        return {
-            ExecutionStatus.IDLE: "Ready", ExecutionStatus.READY: "Ready",
-            ExecutionStatus.RUNNING: "Stepping", ExecutionStatus.PAUSED: "Paused",
-            ExecutionStatus.COMPLETED: "Completed",
-        }[self._engine.state.status]
+            return "running"
+        status = self._engine.state.status
+        if status == ExecutionStatus.COMPLETED:
+            return "completed"
+        if self._engine.position == 0:
+            return "ready"
+        return "paused"
 
-    def _scan_current_input(self):
-        rejected: List[int] = []
-        match = vigilance = passed = None
-        if self._log:
-            current = self._log[-1].input_index
-            for e in reversed(self._log):
-                if e.input_index != current:
-                    break
-                if e.type_name == _REJECTED_EVENT and e.category_id is not None and e.category_id not in rejected:
-                    rejected.append(e.category_id)
-                if match is None and "match_value" in e.data:
-                    match = float(e.data["match_value"])
-                    vig = e.data.get("vigilance")
-                    vigilance = float(vig) if vig is not None else None
-                if passed is None and "passed" in e.data:
-                    passed = bool(e.data["passed"])
-        return rejected, match, vigilance, passed
+    def _events_of_input(self, index: int, until: int) -> Tuple[Event, ...]:
+        record = self._records.get(index)
+        if record is None or record.start_step > until:
+            return ()
+        end = until if record.end_step is None else min(until, record.end_step)
+        return tuple(self._events[record.start_step - 1 : end])
+
+    def _regions(self, categories: Tuple[CategoryView, ...]) -> Optional[np.ndarray]:
+        if not self._show_regions or self._dataset.n_dims != 2 or not categories:
+            return None
+        key = (self._adapter.key, repr(self._parameters), b"".join(c.weight.tobytes() for c in categories))
+        if self._region_cache[0] == key:
+            return self._region_cache[1]
+        centers = (np.arange(REGION_RESOLUTION) + 0.5) / REGION_RESOLUTION
+        gx, gy = np.meshgrid(centers, centers, indexing="ij")
+        grid = np.column_stack([gx.ravel(), gy.ravel()])
+        try:
+            labels = self._algorithm.predict(grid).reshape(REGION_RESOLUTION, REGION_RESOLUTION)
+        except NotImplementedError:
+            labels = None
+        self._region_cache = (key, labels)
+        return labels
 
     def _build_view(self) -> ExecutionView:
-        st = self._engine.state
-        alg = self._algorithm
-        ds = self._dataset
-        categories = tuple(CategoryView(int(c.id), np.asarray(c.weight, dtype=float)) for c in getattr(alg, "categories", ()))
-        params = getattr(alg, "parameters", None)
-        complement = bool(getattr(params, "complement_coding", False))
-        dims = ds.n_dims if ds else 0
-        input_size = len(categories[0].weight) if categories else (dims * 2 if complement else dims)
-        last = self._log[-1] if self._log else None
-        rejected, match, vigilance, passed = self._scan_current_input()
-        states: Dict[int, str] = {cid: "rejected" for cid in rejected}
-        if last is not None and last.category_id is not None:
-            if last.type_name in _RESONANT_EVENTS:
-                states[last.category_id] = "resonant"
-            elif last.type_name in _SELECTED_EVENTS:
-                states[last.category_id] = "active"
+        eng, adapter, ds = self._engine, self._adapter, self._dataset
+        position = eng.position
+        n_dims = ds.n_dims
 
-        started = st.status != ExecutionStatus.IDLE
-        completed = st.status == ExecutionStatus.COMPLETED
-        auto = self._timer.isActive()
-        can_go = ds is not None and not auto and not completed
+        assignments: Dict[int, int] = {}
+        for index, record in self._records.items():
+            if record.end_step is not None and record.end_step <= position:
+                assignments[index] = record.category
+        counts: Dict[int, int] = {}
+        for cid in assignments.values():
+            counts[cid] = counts.get(cid, 0) + 1
+
+        categories = tuple(
+            CategoryView(
+                id=int(c.id),
+                weight=np.asarray(c.weight, dtype=float),
+                n_points=counts.get(int(c.id), 0),
+                box=adapter.category_box(np.asarray(c.weight, dtype=float), n_dims, self._parameters),
+            )
+            for c in self._algorithm.categories
+        )
+
+        last = self._events[position - 1] if position > 0 else None
+        current = last.input_index if last is not None else None
+        current_events = self._events_of_input(current, position) if current is not None else ()
+        input_vector = None
+        if current is not None and current < ds.n_samples:
+            input_vector = adapter.input_vector(ds.data[current], self._parameters)
+
+        selected = self._selected_sample
+        selected_record = self._records.get(selected) if selected is not None else None
+        selected_events = self._events_of_input(selected, position) if selected is not None else ()
+
+        status = self._status()
+        running = status == "running"
+        has_work = status in ("ready", "paused", "running")
+        selected_category = self._selected_category
+        if selected_category is not None and all(c.id != selected_category for c in categories):
+            selected_category = None
 
         return ExecutionView(
-            dataset=ds, status=self._status_text(), phase=st.phase,
-            n_inputs=ds.n_samples if ds else 0,
-            current_input=last.input_index if last is not None else None,
-            step_number=st.step_number, categories=categories,
-            assignments=dict(self._assignments), category_states=states,
-            input_size=input_size, complement_coded=complement,
-            last_event=last, last_match=match, last_vigilance=vigilance,
-            last_passed=passed, selected_sample=self._selected_sample,
-            selected_category=self._selected_category, running=auto,
-            can_start=can_go, can_step=can_go,
-            can_back=not auto and st.step_number > 0, can_pause=auto,
-            can_run=can_go, can_reset=started,
-            config_editable=self._config_editable(),
+            algorithm=adapter,
+            dataset=ds,
+            parameter_values=dict(self._values),
+            status=status,
+            position=position,
+            latest_step=eng.latest_step,
+            n_inputs=ds.n_samples,
+            processed=eng.inputs_completed,
+            current_input=current,
+            last_event=last,
+            events=tuple(self._events),
+            current_events=current_events,
+            categories=categories,
+            assignments=assignments,
+            category_states=adapter.category_states(current_events),
+            category_notes=adapter.category_notes(current_events),
+            input_vector=input_vector,
+            input_labels=tuple(adapter.input_labels(n_dims, self._parameters)),
+            regions=self._regions(categories),
+            show_regions=self._show_regions,
+            selected_sample=selected,
+            selected_record=selected_record,
+            selected_events=selected_events,
+            selected_category=selected_category,
+            running=running,
+            can_play=has_work,
+            can_step=has_work,
+            can_back=position > 0,
+            can_reset=position > 0,
+            can_add_points=n_dims == 2,
         )

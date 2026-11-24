@@ -4,7 +4,7 @@ from html import escape
 from typing import Optional
 
 from PyQt6.QtCore import QSize, Qt, pyqtSignal
-from PyQt6.QtWidgets import QFormLayout, QHBoxLayout, QLabel, QPushButton
+from PyQt6.QtWidgets import QFormLayout, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea
 
 from gui.models import ExecutionView
 from gui.panels.base_panel import BasePanel
@@ -57,7 +57,13 @@ class SamplePanel(BasePanel):
         self.story.setWordWrap(True)
         self.story.setTextFormat(Qt.TextFormat.RichText)
         self.story.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
-        self.body.addWidget(self.story, 1)
+        self.story_scroll = QScrollArea()
+        self.story_scroll.setWidget(self.story)
+        self.story_scroll.setWidgetResizable(True)
+        self.story_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.story_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.story_scroll.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
+        self.body.addWidget(self.story_scroll, 1)
 
         buttons = QHBoxLayout()
         self.replay_btn = QPushButton(icon("to_start", "#8ab4f8"), "Replay decision")
@@ -78,7 +84,7 @@ class SamplePanel(BasePanel):
 
     def _show_details(self, visible: bool) -> None:
         self.placeholder.setVisible(not visible)
-        for widget in (self.title, self.story, self.replay_btn, self.decision_btn):
+        for widget in (self.title, self.story_scroll, self.replay_btn, self.decision_btn):
             widget.setVisible(visible)
         for row in range(self.form_host.rowCount()):
             self.form_host.setRowVisible(row, visible)

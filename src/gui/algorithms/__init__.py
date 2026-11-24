@@ -1,13 +1,25 @@
 """Registry of the ART algorithms the GUI offers.
 
 To add an algorithm (e.g. Fuzzy ARTMAP), implement it as a `BaseART` in
-`art.algorithms`, write an `AlgorithmAdapter` for it here and append an
+`art.algorithms`, write an `AlgorithmAdapter` for it here (variants using the
+choice / vigilance / reset search can extend `SearchARTAdapter`) and append an
 instance to `ALGORITHMS`. It then appears in the algorithm selector.
 """
 
 from gui.algorithms.base import AlgorithmAdapter, ParameterSpec, PhaseSpec, StoryLine
 from gui.algorithms.fuzzy_art import FuzzyARTAdapter
+from gui.algorithms.hypersphere_art import HypersphereARTAdapter
+from gui.algorithms.search import SearchARTAdapter
 
-ALGORITHMS: tuple[AlgorithmAdapter, ...] = (FuzzyARTAdapter(),)
+ALGORITHMS: tuple[AlgorithmAdapter, ...] = (FuzzyARTAdapter(), HypersphereARTAdapter())
 
-__all__ = ["ALGORITHMS", "AlgorithmAdapter", "FuzzyARTAdapter", "ParameterSpec", "PhaseSpec", "StoryLine"]
+__all__ = [
+    "ALGORITHMS",
+    "AlgorithmAdapter",
+    "FuzzyARTAdapter",
+    "HypersphereARTAdapter",
+    "ParameterSpec",
+    "PhaseSpec",
+    "SearchARTAdapter",
+    "StoryLine",
+]

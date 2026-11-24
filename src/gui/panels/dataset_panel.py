@@ -23,7 +23,7 @@ from gui.widgets.execution_bar import ExecutionBar, tool_button
 from gui.widgets.icons import icon
 
 _MODE_HINTS = {
-    INSPECT: "Click a point to see why it joined its category · click a box to highlight a category",
+    INSPECT: "Click a point to see why it joined its category · click a category's region to highlight it",
     ADD: "Click anywhere to add a point. New points are presented after the existing ones",
     REMOVE: "Click a point to remove it. If it was already learned, the network re-learns without it",
 }

@@ -5,8 +5,8 @@ from typing import Dict, List, Optional, Tuple
 import numpy as np
 import pyqtgraph as pg
 from PyQt6.QtCore import QPointF, QRectF, Qt, pyqtSignal
-from PyQt6.QtGui import QBrush, QColor, QPen
-from PyQt6.QtWidgets import QGraphicsRectItem
+from PyQt6.QtGui import QBrush, QColor, QPainterPath, QPen
+from PyQt6.QtWidgets import QGraphicsPathItem, QGraphicsRectItem
 
 from gui.models import CategoryView, Dataset, ExecutionView
 from gui.visualization.palette import BACKGROUND, CURRENT, STATE_COLORS, UNPROCESSED, category_color
@@ -50,7 +50,7 @@ class DatasetPlot(pg.PlotWidget):
         self._mode = INSPECT
         self._hover: Optional[int] = None
         self._brushes: Dict[int, QBrush] = {}
-        self._rects: List[QGraphicsRectItem] = []
+        self._outlines: List[QGraphicsPathItem] = []
         self._labels: List[pg.TextItem] = []
 
         frame = QGraphicsRectItem(QRectF(0.0, 0.0, 1.0, 1.0))
@@ -171,14 +171,13 @@ class DatasetPlot(pg.PlotWidget):
             return None
         ax, ay = self._axes()
         best, best_area = None, None
+        axes, point = ([ax], [x]) if self._dataset.n_dims == 1 else ([ax, ay], [x, y])
         for cat in view.categories:
-            if cat.box is None:
+            if cat.shape is None or not cat.shape.contains(point, axes):
                 continue
-            lo, hi = cat.box
-            if lo[ax] <= x <= hi[ax] and (self._dataset.n_dims == 1 or lo[ay] <= y <= hi[ay]):
-                area = (hi[ax] - lo[ax]) * (hi[ay] - lo[ay] if self._dataset.n_dims > 1 else 1.0)
-                if best_area is None or area < best_area:
-                    best, best_area = cat.id, area
+            area = cat.shape.area(axes)
+            if best_area is None or area < best_area:
+                best, best_area = cat.id, area
         return best
 
     # -------------------------------------------------------------- events
@@ -264,7 +263,7 @@ class DatasetPlot(pg.PlotWidget):
             self._set_hover(None)
 
         self._draw_regions(view)
-        self._draw_boxes(view)
+        self._draw_shapes(view)
 
     def _hint_text(self, view: ExecutionView) -> str:
         if view.n_inputs:
@@ -295,41 +294,54 @@ class DatasetPlot(pg.PlotWidget):
         self._regions.setRect(QRectF(0.0, 0.0, 1.0, 1.0))
         self._regions.setVisible(True)
 
-    def _draw_boxes(self, view: ExecutionView) -> None:
+    def _draw_shapes(self, view: ExecutionView) -> None:
         ax, ay = self._axes()
         one_d = self._dataset.n_dims == 1
-        boxes = [c for c in view.categories if c.box is not None]
-        while len(self._rects) < len(boxes):
-            rect = QGraphicsRectItem()
-            rect.setZValue(1)
-            self.addItem(rect)
+        shaped = [c for c in view.categories if c.shape is not None]
+        while len(self._outlines) < len(shaped):
+            outline = QGraphicsPathItem()
+            outline.setZValue(1)
+            self.addItem(outline)
             label = pg.TextItem("", anchor=(0, 0))
             label.setZValue(2)
             self.addItem(label)
-            self._rects.append(rect)
+            self._outlines.append(outline)
             self._labels.append(label)
-        for rect, label in zip(self._rects[len(boxes):], self._labels[len(boxes):]):
-            rect.setVisible(False)
+        for outline, label in zip(self._outlines[len(shaped):], self._labels[len(shaped):]):
+            outline.setVisible(False)
             label.setVisible(False)
 
-        for cat, rect, label in zip(boxes, self._rects, self._labels):
-            lo, hi = cat.box
-            x0, x1 = float(lo[ax]), float(hi[ax])
-            y0, y1 = (-0.02, 0.02) if one_d else (float(lo[ay]), float(hi[ay]))
-            rect.setRect(QRectF(x0, y0, x1 - x0, y1 - y0))
-            rect.setPen(self._box_pen(cat, view))
+        for cat, outline, label in zip(shaped, self._outlines, self._labels):
+            shape = cat.shape
+            path = QPainterPath()
+            if one_d:
+                x0, x1 = float(shape.lower[ax]), float(shape.upper[ax])
+                path.addRect(QRectF(x0, -0.02, x1 - x0, 0.04))
+                label.setAnchor((0, 0))
+                label.setPos(x0, 0.02)
+            elif shape.kind == "sphere":
+                cx, cy, r = float(shape.center[ax]), float(shape.center[ay]), shape.radius
+                path.addEllipse(QPointF(cx, cy), r, r)
+                label.setAnchor((0.5, 1))
+                label.setPos(cx, cy + r)
+            else:
+                x0, x1 = float(shape.lower[ax]), float(shape.upper[ax])
+                y0, y1 = float(shape.lower[ay]), float(shape.upper[ay])
+                path.addRect(QRectF(x0, y0, x1 - x0, y1 - y0))
+                label.setAnchor((0, 0))
+                label.setPos(x0, y1)
+            outline.setPath(path)
+            outline.setPen(self._outline_pen(cat, view))
             fill = category_color(cat.id)
             fill.setAlpha(0 if view.regions is not None else 22)
-            rect.setBrush(QBrush(fill))
-            rect.setVisible(True)
-            color = category_color(cat.id)
+            outline.setBrush(QBrush(fill))
+            outline.setVisible(True)
             label.setText(f"C{cat.id}")
-            label.setColor(color)
-            label.setPos(x0, y1)
+            label.setColor(category_color(cat.id))
             label.setVisible(True)
 
     @staticmethod
-    def _box_pen(cat: CategoryView, view: ExecutionView) -> QPen:
+    def _outline_pen(cat: CategoryView, view: ExecutionView) -> QPen:
         state = view.category_states.get(cat.id)
         if cat.id == view.selected_category:
             pen = QPen(QColor("#ffffff"), 2.6)

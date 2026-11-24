@@ -2,12 +2,15 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
 from art.algorithms.base import BaseART
 from art.execution.events import Event
+
+if TYPE_CHECKING:
+    from gui.models import CategoryShape
 
 
 @dataclass(frozen=True)
@@ -25,6 +28,7 @@ class ParameterSpec:
     step: float = 0.01
     decimals: int = 2
     slider: bool = True
+    special_text: str = ""  # shown instead of the minimum value, e.g. "auto"
 
 
 @dataclass(frozen=True)
@@ -118,8 +122,8 @@ class AlgorithmAdapter(ABC):
 
     # -------------------------------------------------------------- geometry
 
-    def category_box(self, weight: np.ndarray, n_dims: int, parameters: Any) -> Optional[Tuple[np.ndarray, np.ndarray]]:
-        """Axis-aligned region a category covers in input space, if it has one."""
+    def category_shape(self, weight: np.ndarray, n_dims: int, parameters: Any) -> Optional["CategoryShape"]:
+        """Region a category covers in input space (box or sphere), if it has one."""
         return None
 
     def input_vector(self, x: np.ndarray, parameters: Any) -> np.ndarray:

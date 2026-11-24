@@ -11,6 +11,7 @@ from PyQt6.QtWidgets import (
     QGridLayout,
     QLabel,
     QSlider,
+    QVBoxLayout,
     QWidget,
 )
 
@@ -34,6 +35,8 @@ class _FloatEditor:
         self.spin.setFixedWidth(84)
         if not spec.slider:
             self.spin.setStepType(QAbstractSpinBox.StepType.AdaptiveDecimalStepType)
+        if spec.special_text:
+            self.spin.setSpecialValueText(spec.special_text)
         self.slider: Optional[QSlider] = None
         if spec.slider:
             self.slider = QSlider(Qt.Orientation.Horizontal)
@@ -70,10 +73,10 @@ class ParameterForm(QWidget):
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        self._grid = QGridLayout(self)
-        self._grid.setContentsMargins(0, 0, 0, 0)
-        self._grid.setHorizontalSpacing(8)
-        self._grid.setVerticalSpacing(2)
+        self._outer = QVBoxLayout(self)
+        self._outer.setContentsMargins(0, 0, 0, 0)
+        self._container: Optional[QWidget] = None
+        self._grid: Optional[QGridLayout] = None
         self._editors: Dict[str, Any] = {}
         self._adapter: Optional[AlgorithmAdapter] = None
 
@@ -81,10 +84,17 @@ class ParameterForm(QWidget):
         if adapter is self._adapter:
             return
         self._adapter = adapter
-        while self._grid.count():
-            widget = self._grid.takeAt(0).widget()
-            if widget is not None:
-                widget.deleteLater()
+        # Rebuild in a fresh container so no rows or widgets of the previous algorithm linger.
+        if self._container is not None:
+            self._container.hide()
+            self._outer.removeWidget(self._container)
+            self._container.deleteLater()
+        self._container = QWidget()
+        self._grid = QGridLayout(self._container)
+        self._grid.setContentsMargins(0, 0, 0, 0)
+        self._grid.setHorizontalSpacing(8)
+        self._grid.setVerticalSpacing(2)
+        self._outer.addWidget(self._container)
         self._editors.clear()
         row = 0
         for spec in adapter.parameters:
@@ -98,6 +108,7 @@ class ParameterForm(QWidget):
             else:
                 editor = _FloatEditor(spec, self._emit)
                 name = QLabel(f"<b>{spec.symbol}</b>&nbsp;&nbsp;{spec.label}" if spec.symbol else spec.label)
+                name.setToolTip(spec.hint)
                 self._grid.addWidget(name, row, 0)
                 if editor.slider is not None:
                     self._grid.addWidget(editor.slider, row, 1)

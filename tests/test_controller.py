@@ -41,7 +41,7 @@ def test_run_to_end_assigns_every_point(controller):
     assert view.processed == 4
     assert view.assignments == {0: 0, 1: 0, 2: 1, 3: 1}
     assert {c.id: c.n_points for c in view.categories} == {0: 2, 1: 2}
-    assert all(c.box is not None for c in view.categories)
+    assert all(c.shape is not None and c.shape.kind == "box" for c in view.categories)
 
 
 def test_seek_keeps_recorded_future(controller):
@@ -150,3 +150,42 @@ def test_empty_canvas(controller):
     assert not view.can_play
     controller.add_point((0.4, 0.4))
     assert controller.view().status == "ready"
+
+
+def test_switch_to_hypersphere_keeps_progress(controller):
+    controller.run_to_end()
+    controller.set_algorithm("hypersphere_art")
+    view = controller.view()
+    assert view.algorithm.key == "hypersphere_art"
+    assert view.processed == 4
+    assert "r_bar" in view.parameter_values
+    assert view.assignments == {0: 0, 1: 0, 2: 1, 3: 1}
+    shapes = [c.shape for c in view.categories]
+    assert all(s is not None and s.kind == "sphere" for s in shapes)
+    assert shapes[0].contains(POINTS[0], [0, 1])
+
+
+def test_hypersphere_auto_and_explicit_radial_extent(controller):
+    controller.set_algorithm("hypersphere_art")
+    assert controller.set_parameters({"r_bar": 2.0})
+    assert controller._parameters.r_bar == 2.0
+    assert controller.set_parameters({"r_bar": 0.0})
+    assert controller._parameters.r_bar is None
+
+
+def test_hypersphere_regions_and_story(controller):
+    controller.set_algorithm("hypersphere_art")
+    controller.run_to_end()
+    controller.set_show_regions(True)
+    controller.select_sample(1)
+    view = controller.view()
+    assert view.regions is not None
+    story = view.algorithm.decision_story(view.selected_events)
+    assert any("accepted" in line.text for line in story)
+    assert "circle" in view.algorithm.describe_event(view.selected_events[-1])
+
+
+def test_unknown_algorithm_reports_error(controller):
+    controller.set_algorithm("nope")
+    assert controller.errors
+    assert controller.view().algorithm.key == FuzzyARTAdapter.key

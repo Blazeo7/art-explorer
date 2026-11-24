@@ -120,11 +120,46 @@ class Dataset:
 
 
 @dataclass(frozen=True)
+class CategoryShape:
+    """Region a category covers in input space: an axis-aligned box or a hypersphere."""
+
+    kind: str  # "box" | "sphere"
+    lower: np.ndarray  # bounding box
+    upper: np.ndarray
+    center: Optional[np.ndarray] = None  # spheres only
+    radius: float = 0.0
+
+    @classmethod
+    def box(cls, lower: np.ndarray, upper: np.ndarray) -> "CategoryShape":
+        return cls("box", np.asarray(lower, dtype=float), np.asarray(upper, dtype=float))
+
+    @classmethod
+    def sphere(cls, center: np.ndarray, radius: float) -> "CategoryShape":
+        center = np.asarray(center, dtype=float)
+        return cls("sphere", center - radius, center + radius, center, float(radius))
+
+    def contains(self, point: Sequence[float], axes: Sequence[int]) -> bool:
+        """Whether the projection of the shape onto `axes` contains `point` (given in those axes)."""
+        p = np.asarray(point, dtype=float)
+        idx = list(axes)
+        eps = 1e-9
+        if self.kind == "sphere":
+            return float(np.linalg.norm(p - self.center[idx])) <= self.radius + eps
+        return bool(np.all(self.lower[idx] - eps <= p) and np.all(p <= self.upper[idx] + eps))
+
+    def area(self, axes: Sequence[int]) -> float:
+        idx = list(axes)
+        if self.kind == "sphere":
+            return float(np.pi * self.radius ** 2) if len(idx) > 1 else 2.0 * self.radius
+        return float(np.prod(self.upper[idx] - self.lower[idx]))
+
+
+@dataclass(frozen=True)
 class CategoryView:
     id: int
     weight: np.ndarray
     n_points: int = 0
-    box: Optional[Tuple[np.ndarray, np.ndarray]] = None  # (lower, upper) corner in input space
+    shape: Optional[CategoryShape] = None
 
 
 @dataclass

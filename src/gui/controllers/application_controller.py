@@ -365,7 +365,7 @@ class ApplicationController(QObject):
                 id=int(c.id),
                 weight=np.asarray(c.weight, dtype=float),
                 n_points=counts.get(int(c.id), 0),
-                box=adapter.category_box(np.asarray(c.weight, dtype=float), n_dims, self._parameters),
+                shape=adapter.category_shape(np.asarray(c.weight, dtype=float), n_dims, self._parameters),
             )
             for c in self._algorithm.categories
         )

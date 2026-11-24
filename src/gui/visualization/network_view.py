@@ -151,9 +151,17 @@ class NetworkView(QGraphicsView):
                 scene.addLine(X1 + R, f1_y[i], X2 - R, unc_y, faint)
 
         vec = view.input_vector if view.input_vector is not None and len(view.input_vector) == n_in else None
+        brightness = None
+        if vec is not None:
+            # Inputs are usually in [0, 1]; raw unbounded coordinates are rescaled so alpha stays in 0..255.
+            lo, hi = float(np.min(vec)), float(np.max(vec))
+            if lo >= 0.0 and hi <= 1.0:
+                brightness = vec
+            else:
+                brightness = (vec - lo) / (hi - lo) if hi > lo else np.full(n_in, 0.5)
         for i in f1_idx:
             fill = QColor("#4e7ab0")
-            fill.setAlpha(int(40 + 215 * vec[i]) if vec is not None else 70)
+            fill.setAlpha(int(40 + 215 * brightness[i]) if brightness is not None else 70)
             node = scene.addEllipse(X1 - R, f1_y[i] - R, 2 * R, 2 * R, QPen(QColor("#6f8fb8"), 1.2), QBrush(fill))
             value = f" = {vec[i]:.2f}" if vec is not None else ""
             node.setToolTip(f"Input node {view.input_labels[i]}{value}\nBrighter = larger value")

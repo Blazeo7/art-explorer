@@ -86,9 +86,7 @@ class SearchARTAdapter(AlgorithmAdapter):
             if t == "RESONANCE":
                 return f"Resonance: C{c} accepts the point"
             if t == "WEIGHTS_UPDATED":
-                if float(d.get("beta", 1.0)) >= 1.0:
-                    return f"C{c} learns: its {self.region_noun} grows to include the point"
-                return f"C{c} learns: its {self.region_noun} moves toward the point (β = {d['beta']})"
+                return self.describe_learning(event)
             if t == "CATEGORY_CREATED":
                 if c == 0:
                     return "First point, so new category C0 is created around it"
@@ -96,6 +94,13 @@ class SearchARTAdapter(AlgorithmAdapter):
         except (KeyError, TypeError, ValueError):
             pass
         return super().event_details(event).replace("\n", ", ")
+
+    def describe_learning(self, event: Event) -> str:
+        """Plain-language text for WEIGHTS_UPDATED; override when the default wording does not fit."""
+        c, d = event.category_id, event.data
+        if float(d.get("beta", 1.0)) >= 1.0:
+            return f"C{c} learns: its {self.region_noun} grows to include the point"
+        return f"C{c} learns: its {self.region_noun} moves toward the point (β = {d['beta']})"
 
     def category_states(self, events: Sequence[Event]) -> Dict[int, str]:
         states: Dict[int, str] = {}

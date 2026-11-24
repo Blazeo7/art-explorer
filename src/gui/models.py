@@ -121,13 +121,15 @@ class Dataset:
 
 @dataclass(frozen=True)
 class CategoryShape:
-    """Region a category covers in input space: an axis-aligned box or a hypersphere."""
+    """Region a category covers in input space: an axis-aligned box, a hypersphere or an
+    axis-aligned ellipsoid."""
 
-    kind: str  # "box" | "sphere"
+    kind: str  # "box" | "sphere" | "ellipse"
     lower: np.ndarray  # bounding box
     upper: np.ndarray
-    center: Optional[np.ndarray] = None  # spheres only
-    radius: float = 0.0
+    center: Optional[np.ndarray] = None  # spheres and ellipses
+    radius: float = 0.0  # spheres
+    radii: Optional[np.ndarray] = None  # ellipses: semi-axis per dimension
 
     @classmethod
     def box(cls, lower: np.ndarray, upper: np.ndarray) -> "CategoryShape":
@@ -138,6 +140,12 @@ class CategoryShape:
         center = np.asarray(center, dtype=float)
         return cls("sphere", center - radius, center + radius, center, float(radius))
 
+    @classmethod
+    def ellipse(cls, center: np.ndarray, radii: np.ndarray) -> "CategoryShape":
+        center = np.asarray(center, dtype=float)
+        radii = np.asarray(radii, dtype=float)
+        return cls("ellipse", center - radii, center + radii, center, radii=radii)
+
     def contains(self, point: Sequence[float], axes: Sequence[int]) -> bool:
         """Whether the projection of the shape onto `axes` contains `point` (given in those axes)."""
         p = np.asarray(point, dtype=float)
@@ -145,12 +153,17 @@ class CategoryShape:
         eps = 1e-9
         if self.kind == "sphere":
             return float(np.linalg.norm(p - self.center[idx])) <= self.radius + eps
+        if self.kind == "ellipse":
+            radii = np.maximum(self.radii[idx], eps)
+            return float(np.sum(((p - self.center[idx]) / radii) ** 2)) <= 1.0 + eps
         return bool(np.all(self.lower[idx] - eps <= p) and np.all(p <= self.upper[idx] + eps))
 
     def area(self, axes: Sequence[int]) -> float:
         idx = list(axes)
         if self.kind == "sphere":
             return float(np.pi * self.radius ** 2) if len(idx) > 1 else 2.0 * self.radius
+        if self.kind == "ellipse":
+            return float(np.pi * np.prod(self.radii[idx])) if len(idx) > 1 else 2.0 * float(self.radii[idx[0]])
         return float(np.prod(self.upper[idx] - self.lower[idx]))
 
 

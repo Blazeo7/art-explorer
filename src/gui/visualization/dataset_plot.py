@@ -319,11 +319,15 @@ class DatasetPlot(pg.PlotWidget):
                 path.addRect(QRectF(x0, -0.02, x1 - x0, 0.04))
                 label.setAnchor((0, 0))
                 label.setPos(x0, 0.02)
-            elif shape.kind == "sphere":
-                cx, cy, r = float(shape.center[ax]), float(shape.center[ay]), shape.radius
-                path.addEllipse(QPointF(cx, cy), r, r)
+            elif shape.kind in ("sphere", "ellipse"):
+                cx, cy = float(shape.center[ax]), float(shape.center[ay])
+                if shape.kind == "sphere":
+                    rx = ry = shape.radius
+                else:
+                    rx, ry = float(shape.radii[ax]), float(shape.radii[ay])
+                path.addEllipse(QPointF(cx, cy), rx, ry)
                 label.setAnchor((0.5, 1))
-                label.setPos(cx, cy + r)
+                label.setPos(cx, cy + ry)
             else:
                 x0, x1 = float(shape.lower[ax]), float(shape.upper[ax])
                 y0, y1 = float(shape.lower[ay]), float(shape.upper[ay])

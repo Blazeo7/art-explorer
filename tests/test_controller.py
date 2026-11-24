@@ -189,3 +189,30 @@ def test_unknown_algorithm_reports_error(controller):
     controller.set_algorithm("nope")
     assert controller.errors
     assert controller.view().algorithm.key == FuzzyARTAdapter.key
+
+
+def test_switch_to_gaussian(controller):
+    controller.run_to_end()
+    controller.set_algorithm("gaussian_art")
+    view = controller.view()
+    assert view.algorithm.key == "gaussian_art"
+    assert view.processed == 4
+    assert set(view.parameter_values) == {"rho", "gamma"}
+    shapes = [c.shape for c in view.categories]
+    assert shapes and all(s is not None and s.kind == "ellipse" for s in shapes)
+    # here every learned point still lies inside its category's ellipse (match test region)
+    for index, cid in view.assignments.items():
+        shape = next(c.shape for c in view.categories if c.id == cid)
+        assert shape.contains(POINTS[index], [0, 1])
+
+
+def test_gaussian_regions_and_story(controller):
+    controller.set_algorithm("gaussian_art")
+    controller.run_to_end()
+    controller.set_show_regions(True)
+    controller.select_sample(1)
+    view = controller.view()
+    assert view.regions is not None
+    assert "spread adapts" in view.algorithm.describe_event(view.selected_events[-1])
+    assert controller.set_parameters({"rho": 0.5, "gamma": 0.02})
+    assert controller.view().processed == 4

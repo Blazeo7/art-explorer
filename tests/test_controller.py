@@ -286,3 +286,30 @@ def test_enlarged_plot_hides_details_and_shows_card(app):
     window._controller.select_sample(0)
     assert window.details_area.isVisibleTo(window) and panel.card.isHidden()
     window.close()
+
+
+def test_category_midpoints(controller):
+    from gui.models import CategoryShape
+
+    assert CategoryShape.box([0.2, 0.4], [0.6, 0.5]).midpoint.tolist() == pytest.approx([0.4, 0.45])
+    assert CategoryShape.sphere([0.3, 0.3], 0.1).midpoint.tolist() == [0.3, 0.3]
+    assert CategoryShape.ellipse([0.1, 0.9], [0.2, 0.05]).midpoint.tolist() == [0.1, 0.9]
+
+
+@pytest.mark.parametrize("key", ["fuzzy_art", "dual_vigilance_fuzzy_art", "hypersphere_art", "gaussian_art"])
+def test_center_marks_skip_single_point_categories(app, key):
+    from gui.main_window import MainWindow
+
+    controller = ApplicationController()
+    window = MainWindow(controller)
+    controller.set_algorithm(key)
+    # two close points (one category) and one far point (its own category)
+    controller.set_dataset(Dataset(np.array([[0.2, 0.2], [0.22, 0.21], [0.9, 0.9]]), "marks"))
+    controller.run_to_end()
+    view = controller.view()
+    expected = [c for c in view.categories if c.n_points > 1]
+    marks_x, marks_y = window.dataset_panel.plot._centers.getData()
+    assert len(marks_x) == len(expected) >= 1
+    mid = expected[0].shape.midpoint
+    assert (marks_x[0], marks_y[0]) == pytest.approx((mid[0], mid[1]))
+    window.close()

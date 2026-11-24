@@ -10,6 +10,7 @@ _USAGE_HTML = """
 <li><b>Play / Step</b> presents the points one by one. Each step is one stage of the algorithm,
 shown in the <i>Network</i> panel.</li>
 <li><b>Add / Remove</b> tools let you edit the data by clicking on the plot, even mid-run.</li>
+<li>An <b>×</b> marks the centre of each category that holds more than one point.</li>
 <li><b>Regions</b> colours the plane by the category a new point would join there.</li>
 <li><b>History</b> slider and the event log let you travel to any recorded step.</li>
 <li><b>Enlarge</b> (F) hides the event log and point details; the selected point's essentials then

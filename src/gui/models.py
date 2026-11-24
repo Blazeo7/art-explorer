@@ -158,6 +158,13 @@ class CategoryShape:
             return float(np.sum(((p - self.center[idx]) / radii) ** 2)) <= 1.0 + eps
         return bool(np.all(self.lower[idx] - eps <= p) and np.all(p <= self.upper[idx] + eps))
 
+    @property
+    def midpoint(self) -> np.ndarray:
+        """Centre of the category: sphere/ellipse centre, or the middle of the box."""
+        if self.center is not None:
+            return self.center
+        return (self.lower + self.upper) / 2.0
+
     def area(self, axes: Sequence[int]) -> float:
         idx = list(axes)
         if self.kind == "sphere":

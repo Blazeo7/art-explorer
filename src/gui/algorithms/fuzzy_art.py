@@ -119,5 +119,7 @@ vigilance gives many, specific ones.</p>
         if category.shape is not None:
             lo, hi = category.shape.lower, category.shape.upper
             spans = [f"x{i + 1} {lo[i]:.2f}–{hi[i]:.2f}" for i in range(min(n_dims, 3))]
-            text += " · box " + ", ".join(spans) + (" …" if n_dims > 3 else "")
+            more = " …" if n_dims > 3 else ""
+            mid = ", ".join(f"{v:.2f}" for v in category.shape.midpoint[:3])
+            text += f" · centre ({mid}{more}) · box " + ", ".join(spans) + more
         return text

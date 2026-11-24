@@ -71,9 +71,13 @@ class DatasetPlot(pg.PlotWidget):
         self._current = pg.ScatterPlotItem(size=22, pen=pg.mkPen(CURRENT, width=2.5), brush=pg.mkBrush(None))
         self._selected = pg.ScatterPlotItem(size=26, pen=pg.mkPen("w", width=2), brush=pg.mkBrush(255, 255, 255, 30))
         self._hover_ring = pg.ScatterPlotItem(size=18, pen=pg.mkPen("w", width=1.5), brush=pg.mkBrush(None))
+        # × at the centre of every category that holds more than one point
+        self._centers = pg.ScatterPlotItem(size=17, symbol="x")
+        self._centers.setZValue(12)  # above the points, below the current/selected/hover rings
+        self.addItem(self._centers)
         scatters = (self._unprocessed, self._processed, self._current, self._selected, self._hover_ring)
-        for z, scatter in enumerate(scatters):
-            scatter.setZValue(10 + z)
+        for z, scatter in zip((10, 11, 13, 14, 15), scatters):
+            scatter.setZValue(z)
             self.addItem(scatter)
 
         self._hint = pg.TextItem("", color="#9a9a9a", anchor=(0.5, 0.5))
@@ -264,6 +268,22 @@ class DatasetPlot(pg.PlotWidget):
 
         self._draw_regions(view)
         self._draw_shapes(view)
+        self._draw_centers(view)
+
+    def _draw_centers(self, view: ExecutionView) -> None:
+        ax, ay = self._axes()
+        one_d = self._dataset.n_dims == 1
+        xs, ys, brushes, pens = [], [], [], []
+        for cat in view.categories:
+            if cat.shape is None or cat.n_points <= 1:  # a lone point is its own centre; the × would hide it
+                continue
+            mid = cat.shape.midpoint
+            xs.append(float(mid[ax]))
+            ys.append(0.0 if one_d else float(mid[ay]))
+            color = category_color(view.color_index(cat.id))
+            brushes.append(pg.mkBrush(color.lighter(135)))
+            pens.append(pg.mkPen("#ffffff" if cat.id == view.selected_category else "#000000", width=1.6))
+        self._centers.setData(x=xs, y=ys, brush=brushes, pen=pens)
 
     def _hint_text(self, view: ExecutionView) -> str:
         if view.n_inputs:

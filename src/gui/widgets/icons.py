@@ -165,11 +165,37 @@ def _restore(p, c):
     _poly(p, (11.5, 1.8), (11.5, 9.2), (6.8, 5.5))
 
 
+def _corner_arrows(p, c, outward: bool):
+    _stroke(p, c, 2.2)
+    # (corner, direction toward the centre)
+    for (x, y), (dx, dy) in (((4, 4), (1, 1)), ((20, 4), (-1, 1)), ((4, 20), (1, -1)), ((20, 20), (-1, -1))):
+        inner = (x + 5.5 * dx, y + 5.5 * dy)
+        p.drawLine(QPointF(x, y), QPointF(*inner))
+        tip = (x, y) if outward else inner
+        sx, sy = (dx, dy) if outward else (-dx, -dy)
+        p.drawLine(QPointF(*tip), QPointF(tip[0] + 4 * sx, tip[1]))
+        p.drawLine(QPointF(*tip), QPointF(tip[0], tip[1] + 4 * sy))
+
+
+def _expand(p, c):
+    _corner_arrows(p, c, outward=True)
+
+
+def _collapse(p, c):
+    _corner_arrows(p, c, outward=False)
+
+
+def _close(p, c):
+    _stroke(p, c, 2.4)
+    p.drawLine(QPointF(6.5, 6.5), QPointF(17.5, 17.5))
+    p.drawLine(QPointF(17.5, 6.5), QPointF(6.5, 17.5))
+
+
 _PAINTERS: Dict[str, _Painter] = {
     "play": _play, "pause": _pause, "step_forward": _step_forward, "step_back": _step_back,
     "to_end": _to_end, "to_start": _to_start, "pointer": _pointer, "add": _add, "remove": _remove,
     "folder": _folder, "sparkle": _sparkle, "trash": _trash, "regions": _regions, "fit": _fit,
-    "help": _help, "restore": _restore,
+    "help": _help, "restore": _restore, "expand": _expand, "collapse": _collapse, "close": _close,
 }
 
 

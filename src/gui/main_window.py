@@ -56,6 +56,7 @@ class MainWindow(QMainWindow):
         left.setSizes([370, 500])
 
         bottom = QSplitter(Qt.Orientation.Horizontal)
+        self.details_area = bottom
         bottom.addWidget(self.log_panel)
         bottom.addWidget(self.sample_panel)
         bottom.setStretchFactor(0, 3)
@@ -117,6 +118,9 @@ class MainWindow(QMainWindow):
         plot.addSeparator()
         plot.addAction(self._action("Show category &regions", dp.toggle_regions, "R"))
         plot.addAction(self._action("&Fit view", dp.plot.fit))
+        self.act_expand = self._action("&Enlarge plot", dp.toggle_expanded, "F")
+        self.act_expand.setCheckable(True)
+        plot.addAction(self.act_expand)
 
         help_menu = bar.addMenu("&Help")
         help_menu.addAction(self._action("&How does it work?", self._show_help, "F1"))
@@ -141,6 +145,9 @@ class MainWindow(QMainWindow):
         dp.category_selected.connect(c.select_category)
         dp.regions_toggled.connect(c.set_show_regions)
         dp.seek_requested.connect(c.seek)
+        dp.replay_requested.connect(c.replay_sample)
+        dp.decision_requested.connect(c.show_decision)
+        dp.expanded_changed.connect(self._on_expanded)
 
         ex = dp.execution
         ex.play_clicked.connect(c.toggle_play)
@@ -169,6 +176,13 @@ class MainWindow(QMainWindow):
         self.act_end.setEnabled(view.can_step)
         self.act_back.setEnabled(view.can_back)
         self.act_start.setEnabled(view.can_reset)
+
+    def _on_expanded(self, expanded: bool) -> None:
+        """Enlarged plot: the dataset panel takes the whole right column; point essentials move into the plot."""
+        self.details_area.setVisible(not expanded)
+        self.act_expand.blockSignals(True)
+        self.act_expand.setChecked(expanded)
+        self.act_expand.blockSignals(False)
 
     def _on_error(self, message: str) -> None:
         QMessageBox.warning(self, APP_NAME, message)

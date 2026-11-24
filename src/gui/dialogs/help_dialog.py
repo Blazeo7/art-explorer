@@ -12,11 +12,13 @@ shown in the <i>Network</i> panel.</li>
 <li><b>Add / Remove</b> tools let you edit the data by clicking on the plot, even mid-run.</li>
 <li><b>Regions</b> colours the plane by the category a new point would join there.</li>
 <li><b>History</b> slider and the event log let you travel to any recorded step.</li>
+<li><b>Enlarge</b> (F) hides the event log and point details; the selected point's essentials then
+appear in a card in the plot's corner.</li>
 <li>Select a point and press <b>Replay decision</b> to follow exactly why it got its category.</li>
 <li>Changing a parameter re-learns the points processed so far, so you can compare settings directly.</li>
 </ul>
 <p>Shortcuts: Space play/pause · → step · ← step back · Home start · End run to end ·
-1 / 2 / 3 inspect / add / remove · R regions.</p>
+1 / 2 / 3 inspect / add / remove · R regions · F enlarge plot.</p>
 """
 
 

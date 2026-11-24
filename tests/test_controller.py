@@ -248,3 +248,41 @@ def test_plain_algorithms_have_no_clusters(controller):
     assert not view.has_clusters
     assert view.color_index(1) == 1
     assert view.category_name(1) == "C1"
+
+
+def test_point_summary_follows_the_simulation(controller):
+    from gui.point_summary import summarize_point
+
+    assert summarize_point(controller.view()) is None
+    controller.select_sample(2)
+    waiting = summarize_point(controller.view())
+    assert waiting.status_key == "waiting" and waiting.decision_label == "Run until decided"
+    assert not waiting.can_replay
+    controller.show_decision(2)
+    decided = summarize_point(controller.view())
+    assert decided.status_key == "created" and "C1" in decided.category_html
+    assert decided.decision_label == "Show decision" and not decided.can_decide
+    assert decided.match_text != "–"
+    controller.seek(0)
+    before = summarize_point(controller.view())
+    assert before.status_key == "waiting" and before.can_decide and before.can_replay
+
+
+def test_enlarged_plot_hides_details_and_shows_card(app):
+    from gui.main_window import MainWindow
+
+    window = MainWindow(ApplicationController())
+    window.show()
+    panel = window.dataset_panel
+    panel.toggle_expanded()
+    assert not window.details_area.isVisibleTo(window)
+    assert window.act_expand.isChecked()
+    assert panel.card.isHidden(), "no point selected yet"
+    window._controller.select_sample(0)
+    assert not panel.card.isHidden()
+    panel.card.close_requested.emit()
+    assert window._controller.view().selected_sample is None and panel.card.isHidden()
+    panel.toggle_expanded()
+    window._controller.select_sample(0)
+    assert window.details_area.isVisibleTo(window) and panel.card.isHidden()
+    window.close()

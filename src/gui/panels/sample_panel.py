@@ -8,15 +8,9 @@ from PyQt6.QtWidgets import QFormLayout, QFrame, QHBoxLayout, QLabel, QPushButto
 
 from gui.models import ExecutionView
 from gui.panels.base_panel import BasePanel
-from gui.visualization.palette import TONE_COLORS, category_hex
+from gui.point_summary import summarize_point
+from gui.visualization.palette import TONE_COLORS
 from gui.widgets.icons import icon
-
-_STATUS_COLORS = {
-    "waiting": "#9a9a9a",
-    "processing": "#ffd54a",
-    "joined": "#3ddc84",
-    "created": "#c98bdb",
-}
 
 
 class SamplePanel(BasePanel):
@@ -90,46 +84,19 @@ class SamplePanel(BasePanel):
             self.form_host.setRowVisible(row, visible)
 
     def update_view(self, view: ExecutionView) -> None:
-        index = view.selected_sample
-        ds = view.dataset
-        if index is None or index >= ds.n_samples:
+        summary = summarize_point(view)
+        if summary is None:
             self._index = None
             self._show_details(False)
             return
-        self._index = index
+        self._index = summary.index
         self._show_details(True)
-        adapter = view.algorithm
-        coords = ", ".join(f"{v:.3f}" for v in ds.data[index][:6])
-        self.title.setText(f"Point #{index + 1}  <span style='color:#8a8a8a'>({coords})</span>")
+        self.title.setText(summary.title_html)
+        self.category_label.setText(summary.category_html)
+        self.match_label.setText(summary.match_text)
+        self.status_label.setText(summary.status_html)
 
-        record = view.selected_record
-        events = view.selected_events
-        category = view.assignments.get(index)
-        decided_now = category is not None
-
-        if decided_now:
-            color = category_hex(view.color_index(category))
-            self.category_label.setText(f"<b style='color:{color}'>{view.category_name(category)}</b>")
-        else:
-            self.category_label.setText("<span style='color:#8a8a8a'>none yet</span>")
-
-        match = adapter.match_value(events) if events else None
-        self.match_label.setText(f"{match:.3f}" if match is not None else "–")
-
-        if decided_now:
-            created = any(e.type_name == "CATEGORY_CREATED" for e in events)
-            key = "created" if created else "joined"
-            text = f"Created new category C{category}" if created else f"Joined category C{category}"
-            text += f" at step {record.end_step}"
-        elif events:
-            key, text = "processing", "Being processed right now"
-        elif record is not None and record.end_step is not None:
-            key, text = "waiting", f"Not presented yet at this step (decided at step {record.end_step})"
-        else:
-            key, text = "waiting", "Waiting to be presented"
-        self.status_label.setText(f"<span style='color:{_STATUS_COLORS[key]}'>{text}</span>")
-
-        lines = adapter.decision_story(events)
+        lines = view.algorithm.decision_story(view.selected_events)
         if lines:
             rows = "".join(
                 f"<tr><td style='color:#6a6a6a; padding-right:8px' align='right'>{line.step or ''}</td>"
@@ -140,13 +107,7 @@ class SamplePanel(BasePanel):
         else:
             self.story.setText("")
 
-        presented = record is not None
-        self.replay_btn.setEnabled(presented)
-        if record is not None and record.end_step is not None:
-            self.decision_btn.setText("Show decision")
-            self.decision_btn.setToolTip(f"Jump to step {record.end_step}, where its category was decided")
-            self.decision_btn.setEnabled(record.end_step != view.position)
-        else:
-            self.decision_btn.setText("Run until decided")
-            self.decision_btn.setToolTip("Run the simulation until this point gets a category")
-            self.decision_btn.setEnabled(True)
+        self.replay_btn.setEnabled(summary.can_replay)
+        self.decision_btn.setText(summary.decision_label)
+        self.decision_btn.setToolTip(summary.decision_tooltip)
+        self.decision_btn.setEnabled(summary.can_decide)

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Dict, Optional
 
-from PyQt6.QtCore import QSize, Qt, pyqtSignal
+from PyQt6.QtCore import QEvent, QSize, Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QButtonGroup,
     QFileDialog,
@@ -18,9 +18,11 @@ from PyQt6.QtWidgets import (
 from gui.dialogs.dataset_dialog import DatasetGeneratorDialog
 from gui.models import Dataset, ExecutionView
 from gui.panels.base_panel import BasePanel
+from gui.point_summary import summarize_point
 from gui.visualization.dataset_plot import ADD, INSPECT, REMOVE, DatasetPlot
 from gui.widgets.execution_bar import ExecutionBar, tool_button
 from gui.widgets.icons import icon
+from gui.widgets.point_card import PointCard
 
 _MODE_HINTS = {
     INSPECT: "Click a point to see why it joined its category · click a category's region to highlight it",
@@ -61,6 +63,9 @@ class DatasetPanel(BasePanel):
     category_selected = pyqtSignal(object)
     regions_toggled = pyqtSignal(bool)
     seek_requested = pyqtSignal(int)
+    expanded_changed = pyqtSignal(bool)
+    replay_requested = pyqtSignal(int)
+    decision_requested = pyqtSignal(int)
 
     def __init__(self, parent=None) -> None:
         super().__init__("", parent)
@@ -98,6 +103,9 @@ class DatasetPanel(BasePanel):
         tools.addWidget(self.regions_btn)
         self.fit_btn = tool_button("fit", "Fit the view", "#bdbdbd", 18)
         tools.addWidget(self.fit_btn)
+        self.expand_btn = tool_button("expand", "", "#bdbdbd", 18)
+        self.expand_btn.setCheckable(True)
+        tools.addWidget(self.expand_btn)
         tools.addStretch(1)
 
         self.axis_label = QLabel("Axes")
@@ -118,6 +126,11 @@ class DatasetPanel(BasePanel):
         self.plot = DatasetPlot()
         self.plot.setMinimumHeight(240)
         self.body.addWidget(self.plot, 1)
+
+        # Essentials of the selected point, floating in the plot's top-right corner (enlarged mode only).
+        self.card = PointCard(self.plot)
+        self.card.hide()
+        self.plot.installEventFilter(self)
 
         timeline = QHBoxLayout()
         history = QLabel("History")
@@ -144,6 +157,11 @@ class DatasetPanel(BasePanel):
         self.clear_btn.clicked.connect(self.clear_requested)
         self.regions_btn.toggled.connect(self.regions_toggled)
         self.fit_btn.clicked.connect(self.plot.fit)
+        self.expand_btn.toggled.connect(self._on_expand_toggled)
+        self.card.close_requested.connect(lambda: self.sample_selected.emit(None))
+        self.card.replay_requested.connect(self.replay_requested)
+        self.card.decision_requested.connect(self.decision_requested)
+        self._on_expand_toggled(False)
         self.x_spin.valueChanged.connect(self._axes_changed)
         self.y_spin.valueChanged.connect(self._axes_changed)
         self.timeline.valueChanged.connect(self._timeline_moved)
@@ -161,6 +179,13 @@ class DatasetPanel(BasePanel):
         button.setChecked(True)
         self.plot.set_mode(mode)
         self.hint.setText(_MODE_HINTS[mode])
+
+    @property
+    def expanded(self) -> bool:
+        return self.expand_btn.isChecked()
+
+    def toggle_expanded(self) -> None:
+        self.expand_btn.toggle()
 
     def toggle_regions(self) -> None:
         if self.regions_btn.isEnabled():
@@ -207,6 +232,8 @@ class DatasetPanel(BasePanel):
 
         self.execution.update_view(view)
         self.plot.update_view(view)
+        self._summary_view = view
+        self._update_card()
 
         self.timeline.blockSignals(True)
         self.timeline.setRange(0, view.latest_step)
@@ -230,6 +257,32 @@ class DatasetPanel(BasePanel):
         for widget in (self.axis_label, self.x_spin, self.y_spin):
             widget.setVisible(many)
         self.plot.set_axes(self.x_spin.value() - 1, self.y_spin.value() - 1)
+
+    def _on_expand_toggled(self, expanded: bool) -> None:
+        self.expand_btn.setIcon(icon("collapse" if expanded else "expand", "#bdbdbd"))
+        self.expand_btn.setToolTip("Show the event log and point details again (F)" if expanded
+                                   else "Enlarge the plot: hide the event log and point details (F)")
+        self._update_card()
+        self.expanded_changed.emit(expanded)
+
+    def _update_card(self) -> None:
+        view = getattr(self, "_summary_view", None)
+        summary = summarize_point(view) if view is not None and self.expanded else None
+        self.card.set_summary(summary)
+        self.card.setVisible(summary is not None)
+        if summary is not None:
+            self._place_card()
+            self.card.raise_()
+
+    def _place_card(self) -> None:
+        margin = 10
+        self.card.adjustSize()
+        self.card.move(self.plot.width() - self.card.width() - margin, margin)
+
+    def eventFilter(self, obj, event) -> bool:
+        if obj is self.plot and event.type() == QEvent.Type.Resize and self.card.isVisible():
+            self._place_card()
+        return super().eventFilter(obj, event)
 
     def _axes_changed(self) -> None:
         self.plot.set_axes(self.x_spin.value() - 1, self.y_spin.value() - 1)

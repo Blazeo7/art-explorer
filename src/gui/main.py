@@ -15,6 +15,8 @@ _STYLE = """
 #Muted { color:#8a8a8a; }
 #NowLabel { font-size:12px; background:#111; border:1px solid #222; border-radius:6px; padding:5px 8px; }
 #SampleTitle { font-size:13px; font-weight:600; }
+#PointCard { background:rgba(17, 17, 17, 235); border:1px solid #333; border-radius:8px; }
+#PointCard QLabel { background:transparent; }
 #Separator { color:#2a2a2a; }
 QPushButton { background:#1c1c1c; border:1px solid #333; border-radius:5px; padding:5px 12px; }
 QPushButton:hover { background:#262626; }

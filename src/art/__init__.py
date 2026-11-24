@@ -1,5 +1,6 @@
 from art.core import Category
 from art.algorithms import BaseART
+from art.algorithms.dual_vigilance_fuzzy_art import DualVigilanceFuzzyART, DualVigilanceFuzzyARTParameters
 from art.algorithms.fuzzy_art import FuzzyART, FuzzyARTParameters
 from art.algorithms.gaussian_art import GaussianART, GaussianARTParameters
 from art.algorithms.hypersphere_art import HypersphereART, HypersphereARTParameters
@@ -10,6 +11,8 @@ __all__ = [
     "BaseART",
     "FuzzyART",
     "FuzzyARTParameters",
+    "DualVigilanceFuzzyART",
+    "DualVigilanceFuzzyARTParameters",
     "GaussianART",
     "GaussianARTParameters",
     "HypersphereART",

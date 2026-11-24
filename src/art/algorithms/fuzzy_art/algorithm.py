@@ -3,7 +3,7 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Callable, Dict, List, Mapping, Optional
 
 import numpy as np
 
@@ -42,6 +42,15 @@ class FuzzyARTState:
 
 
 class FuzzyART(BaseART):
+    """Fuzzy ART (Carpenter, Grossberg & Rosen, 1991).
+
+    Subclasses can reuse the whole search by overriding the small hooks:
+    `parameters_class`, `_handlers`, `_create_unmatched_category` and
+    `_acceptance_threshold` (see DualVigilanceFuzzyART).
+    """
+
+    parameters_class = FuzzyARTParameters
+
     def __init__(self, parameters: Optional[FuzzyARTParameters | Mapping] = None) -> None:
         self._parameters: Optional[FuzzyARTParameters] = None
         self._state = FuzzyARTState()
@@ -51,12 +60,13 @@ class FuzzyART(BaseART):
     # ------------------------------------------------------------------ BaseART
 
     def initialize(self, parameters: Any) -> None:
-        if isinstance(parameters, FuzzyARTParameters):
+        cls = self.parameters_class
+        if isinstance(parameters, cls):
             params = parameters
         elif isinstance(parameters, Mapping):
-            params = FuzzyARTParameters(**parameters)
+            params = cls(**parameters)
         else:
-            raise TypeError("parameters must be FuzzyARTParameters or a mapping")
+            raise TypeError(f"parameters must be {cls.__name__} or a mapping")
         self._parameters = params
         self._state = FuzzyARTState()
 
@@ -85,15 +95,7 @@ class FuzzyART(BaseART):
 
     def step(self) -> Event:
         self._require_parameters()
-        handlers = {
-            FuzzyARTPhase.CHOICE: self._step_choice,
-            FuzzyARTPhase.SELECTION: self._step_selection,
-            FuzzyARTPhase.VIGILANCE: self._step_vigilance,
-            FuzzyARTPhase.REJECTION: self._step_rejection,
-            FuzzyARTPhase.RESONANCE: self._step_resonance,
-            FuzzyARTPhase.LEARNING: self._step_learning,
-        }
-        handler = handlers.get(self._state.phase)
+        handler = self._handlers().get(self._state.phase)
         if handler is None:
             raise RuntimeError(f"No transition available in phase {self._state.phase.value}")
         return handler()
@@ -115,6 +117,17 @@ class FuzzyART(BaseART):
     @property
     def phase(self) -> str:
         return self._state.phase.value
+
+    def _handlers(self) -> Dict[Any, Callable[[], Event]]:
+        """Phase → transition. Subclasses may add phases."""
+        return {
+            FuzzyARTPhase.CHOICE: self._step_choice,
+            FuzzyARTPhase.SELECTION: self._step_selection,
+            FuzzyARTPhase.VIGILANCE: self._step_vigilance,
+            FuzzyARTPhase.REJECTION: self._step_rejection,
+            FuzzyARTPhase.RESONANCE: self._step_resonance,
+            FuzzyARTPhase.LEARNING: self._step_learning,
+        }
 
     # --------------------------------------------------------------- accessors
 
@@ -154,7 +167,7 @@ class FuzzyART(BaseART):
             choice = overlap / (p.alpha + weight_norms)
             norms = block.sum(axis=1, keepdims=True)
             match = np.divide(overlap, norms, out=np.ones_like(overlap), where=norms > 0.0)
-            choice = np.where(match >= p.rho, choice, -np.inf)
+            choice = np.where(match >= self._acceptance_threshold(), choice, -np.inf)
             best = np.argmax(choice, axis=1)
             accepted = np.isfinite(choice[np.arange(len(block)), best])
             result[start : start + chunk_size] = np.where(accepted, ids[best], -1)
@@ -173,12 +186,7 @@ class FuzzyART(BaseART):
         candidates = [c.id for c in s.categories if c.id not in s.rejected]
 
         if not candidates:
-            new_id = len(s.categories)
-            category = Category(new_id, s.coded_input)
-            s.categories.append(category)
-            s.selected_id = new_id
-            s.phase = FuzzyARTPhase.FINISHED
-            return ev.category_created(s.input_index, new_id, category.weight.tolist())
+            return self._create_unmatched_category()
 
         winner = candidates[0]
         for cid in candidates[1:]:
@@ -197,13 +205,13 @@ class FuzzyART(BaseART):
         return ev.vigilance_tested(s.input_index, category.id, s.match_value, p.rho, passed)
 
     def _step_rejection(self) -> Event:
-        s, p = self._state, self._parameters
+        s = self._state
         rejected_id = s.selected_id
         s.rejected.append(rejected_id)
         remaining = [c.id for c in s.categories if c.id not in s.rejected]
         s.selected_id = None
         s.phase = FuzzyARTPhase.SELECTION
-        return ev.category_rejected(s.input_index, rejected_id, s.match_value, p.rho, remaining)
+        return ev.category_rejected(s.input_index, rejected_id, s.match_value, self._acceptance_threshold(), remaining)
 
     def _step_resonance(self) -> Event:
         s = self._state
@@ -219,6 +227,28 @@ class FuzzyART(BaseART):
         return ev.weights_updated(
             s.input_index, category.id, old_weight.tolist(), category.weight.tolist(), p.beta
         )
+
+    # ------------------------------------------------------------------ hooks
+
+    def _create_category(self, cluster: Optional[int] = None, **event_data: Any) -> Event:
+        """Commit a new category with weight = current input and finish the input."""
+        s = self._state
+        new_id = len(s.categories)
+        category = Category(new_id, s.coded_input, cluster)
+        s.categories.append(category)
+        s.selected_id = new_id
+        s.phase = FuzzyARTPhase.FINISHED
+        if cluster is not None:
+            event_data["cluster"] = cluster
+        return ev.category_created(s.input_index, new_id, category.weight.tolist(), **event_data)
+
+    def _create_unmatched_category(self) -> Event:
+        """Called when every category was rejected."""
+        return self._create_category()
+
+    def _acceptance_threshold(self) -> float:
+        """Lowest match value with which a category can still take the input (used by reset and predict)."""
+        return self._parameters.rho
 
     # ------------------------------------------------------------------ helpers
 

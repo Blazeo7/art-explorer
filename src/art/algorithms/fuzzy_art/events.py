@@ -44,13 +44,13 @@ def category_selected(input_index: int, category_id: int, choice_value: float) -
 
 
 def vigilance_tested(
-    input_index: int, category_id: int, match_value: float, vigilance: float, passed: bool
+    input_index: int, category_id: int, match_value: float, vigilance: float, passed: bool, **extra: Any
 ) -> Event:
     return _event(
         FuzzyARTEventType.VIGILANCE_TESTED,
         input_index,
         category_id,
-        {"match_value": match_value, "vigilance": vigilance, "passed": passed},
+        {"match_value": match_value, "vigilance": vigilance, "passed": passed, **extra},
     )
 
 
@@ -93,10 +93,10 @@ def weights_updated(
     )
 
 
-def category_created(input_index: int, category_id: int, weight: List[float]) -> Event:
+def category_created(input_index: int, category_id: int, weight: List[float], **extra: Any) -> Event:
     return _event(
         FuzzyARTEventType.CATEGORY_CREATED,
         input_index,
         category_id,
-        {"weight": list(weight)},
+        {"weight": list(weight), **extra},
     )

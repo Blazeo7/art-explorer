@@ -220,3 +220,41 @@ class TestPredict:
         after = alg.get_state()
         assert len(after.categories) == len(before.categories)
         np.testing.assert_array_equal(after.categories[0].weight, before.categories[0].weight)
+
+
+class TestSigmoidInputs:
+    def test_unbounded_input_rejected_without_sigmoid(self, alg):
+        with pytest.raises(ValueError):
+            alg.start_input([5.0, -3.0])
+
+    def test_sigmoid_squashes_inputs(self):
+        a = FuzzyART(FuzzyARTParameters(sigmoid_center=10.0, sigmoid_scale=2.0))
+        events = run_input(a, [10.0, 1000.0])
+        weight = events[-1].data["weight"]
+        np.testing.assert_allclose(weight[:2], [0.5, 1.0])
+        np.testing.assert_allclose(weight[2:], [0.5, 0.0], atol=1e-12)
+
+    def test_invalid_sigmoid_scale(self):
+        with pytest.raises(ValueError):
+            FuzzyARTParameters(sigmoid_scale=0.0)
+
+    def test_predict_uses_the_same_squashing(self):
+        a = FuzzyART(FuzzyARTParameters(rho=0.8, sigmoid_center=0.0, sigmoid_scale=3.0))
+        for x in ([-10.0, 4.0], [12.0, -7.0], [-9.0, 5.0]):
+            run_input(a, x)
+        probe = np.random.default_rng(5).uniform(-20, 20, size=(60, 2))
+        expected = []
+        for x in probe:
+            trial = FuzzyART(a.parameters)
+            trial.restore_state(a.get_state())
+            events = run_input(trial, x)
+            expected.append(-1 if events[-1].type == T.CATEGORY_CREATED else events[-1].category_id)
+        assert a.predict(probe).tolist() == expected
+
+
+def test_sigmoid_logit_roundtrip():
+    from art.core.scaling import logit, sigmoid
+
+    x = np.array([-50.0, -1.0, 0.0, 2.5, 40.0])
+    np.testing.assert_allclose(logit(sigmoid(x, 1.0, 4.0), 1.0, 4.0), x, rtol=1e-6, atol=1e-9)
+    assert np.all((sigmoid(np.array([-1e6, 1e6])) >= 0) & (sigmoid(np.array([-1e6, 1e6])) <= 1))

@@ -75,8 +75,9 @@ class FuzzyART(BaseART):
         if self._state.phase not in (FuzzyARTPhase.IDLE, FuzzyARTPhase.FINISHED):
             raise RuntimeError("Cannot start a new input while another is being processed")
 
-        raw = validate_unit_range(as_vector(input_vector, "input_vector"), "input_vector")
-        coded = complement_code(raw) if params.complement_coding else raw
+        raw = as_vector(input_vector, "input_vector")
+        unit = validate_unit_range(params.squash(raw), "input_vector")
+        coded = complement_code(unit) if params.complement_coding else unit
         if self._state.categories and self._state.categories[0].weight.shape != coded.shape:
             raise ValueError(
                 f"Input dimension {coded.size} does not match category dimension "
@@ -152,7 +153,7 @@ class FuzzyART(BaseART):
         categories = self._state.categories
         if not categories or x.shape[0] == 0:
             return result
-        validate_unit_range(x, "inputs")
+        x = validate_unit_range(p.squash(x), "inputs")
         coded = np.hstack([x, 1.0 - x]) if p.complement_coding else x
         weights = np.stack([c.weight for c in categories])
         if coded.shape[1] != weights.shape[1]:

@@ -136,3 +136,10 @@ def test_runs_in_execution_engine():
     assert engine.algorithm.clusters == {0: [0, 1], 1: [2]}
     engine.seek(2)
     assert engine.algorithm.clusters == {0: [0]}
+
+
+def test_dual_vigilance_inherits_sigmoid_inputs():
+    a = DualVigilanceFuzzyART(DualVigilanceFuzzyARTParameters(rho=0.9, rho_lb=0.7, sigmoid_scale=1.0))
+    events = run_input(a, [-100.0, 100.0])
+    assert events[-1].type == T.CATEGORY_CREATED
+    assert a.predict([[-100.0, 100.0]]).tolist() == [0]

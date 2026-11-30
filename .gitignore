@@ -23,3 +23,6 @@ venv/
 # PyQt generated files
 *.ui~
 *_rc.py
+
+# Bundled offline wheels (see README)
+wheels/

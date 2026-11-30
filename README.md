@@ -42,23 +42,37 @@ into something you can watch and step through.
 
 ## Installation
 
-Requirements: Python 3.10 or newer. The dependencies (`numpy`, `PyQt6`, `pyqtgraph`) are installed automatically.
+Requirements: Linux with Python 3.10 or newer. Tested on Ubuntu 26.10 (Python 3.14). No administrator rights are
+needed.
 
 ```bash
-git clone <repository-url> art-explorer
-cd art-explorer
-
-python -m venv env
-source env/bin/activate          # Windows: env\Scripts\activate
-
-pip install -e .                 # or: pip install -e '.[dev]' to also install pytest
+./install.sh
 ```
+
+The script creates a virtualenv in `env/` and installs the dependencies (`numpy`, `PyQt6`, `pyqtgraph`, `pytest`).
+It works on a stock Ubuntu where `python3-venv` and `pip` are not installed: the virtualenv is created without pip
+and pip is bootstrapped.
+
+- **Online** (default): pip and the packages are downloaded from PyPI.
+- **Offline**: if a `wheels/` directory exists next to the script, everything is installed from it and no network
+  is used. To prepare it on a machine with internet access (here for Python 3.14 on x86-64 Linux):
+
+  ```bash
+  pip download -d wheels --only-binary=:all: --python-version 3.14 \
+      --platform manylinux_2_28_x86_64 --platform manylinux_2_17_x86_64 --platform manylinux_2_5_x86_64 \
+      numpy PyQt6 pyqtgraph pytest pip "setuptools>=61"
+  ```
+
+Manual installation on any platform: `python -m venv env`, activate it, then `pip install -e '.[dev]'`.
 
 ## Running
 
 ```bash
-python -m gui.main
+./run.sh
 ```
+
+`run.sh` starts the application (`python -m gui.main` inside `env/`). On a Wayland desktop it asks Qt to use Wayland
+first, because Ubuntu does not ship the extra X11 libraries (`libxcb-cursor0`, ...) that Qt's X11 backend needs.
 
 The application starts with a generated dataset of three clusters and Fuzzy ART selected. Press **Space** to start the
 animation or **→** to go forward one step, and use **Help → How does it work?** (F1) for a short guide inside the app.
@@ -78,11 +92,10 @@ unbounded mode is on.
 ### Tests
 
 ```bash
-pip install -e '.[dev]'
-pytest
+./test.sh            # extra arguments are passed to pytest, e.g. ./test.sh -q
 ```
 
-The GUI tests run headless (`QT_QPA_PLATFORM=offscreen`), so no display is needed.
+The tests run headless (`QT_QPA_PLATFORM=offscreen`), so no display is needed.
 
 ## Screenshots
 

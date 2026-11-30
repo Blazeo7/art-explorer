@@ -224,15 +224,42 @@ Figure~\ref{fig:screen} shows the main parts of the window.
   \label{fig:screen}
 \end{figure}
 
+\subsection*{Inspecting points and categories}
+In \emph{Inspect} mode, a click on the plot opens a small card in its top-right corner
+(Figure~\ref{fig:inspect}). For a \textbf{point} it shows the category the point joined, its match
+value and its status (for example ``Joined category C0 at step 102''). For a \textbf{category} it
+shows the number of points, the centre and the shape (box ranges, radius, or mean and spread).
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.49\textwidth]{inspect-point.png}\hfill
+  \includegraphics[width=0.49\textwidth]{inspect-category.png}
+  \caption{Inspector card for a selected point (left) and a selected category (right).}
+  \label{fig:inspect}
+\end{figure}
+
+The card has buttons that move in the history, so you can see \emph{why} a point ended up where it
+is:
+\begin{itemize}
+  \item \textbf{Show decision} jumps to the step where the point was assigned to its category. If
+        the simulation has not reached this point yet, it runs forward until the point is decided
+        (the button then says \emph{Run until decided}). The network view and the event log then
+        show the choice and match values of this decision.
+  \item \textbf{Replay} (the $\vert\!\!\blacktriangleleft$ button) jumps to the moment just
+        \emph{before} the point was presented. From there you can press $\rightarrow$ and walk
+        through the whole search for this point phase by phase: compare, pick the best category,
+        match test, reset of categories that are not similar enough, and finally resonance and
+        learning (or creation of a new category).
+  \item \textbf{Show creation} (for a category) jumps to the step that created the category.
+\end{itemize}
+You can also jump in the history directly: click any step in the event log, or move the
+\emph{History} slider below the plot. Jumping back never deletes anything. The later steps stay
+recorded, and stepping forward replays them. Only a change of parameters or data replaces the
+history: the run is then computed again up to the same point.
+
+\subsection*{Other functions}
 \noindent Some functions are not visible at first sight:
 \begin{itemize}
-  \item \textbf{Inspecting a point or category.} In \emph{Inspect} mode, click a point to see its
-        category, match value and status in a small card. \emph{Show decision} jumps to the step
-        where the point was assigned (and runs the simulation if this step is not computed yet).
-        The replay button goes back to just before the point was presented. Clicking a category
-        shows its size and shape, and \emph{Show creation} jumps to the step that created it.
-  \item \textbf{Going back in time.} Stepping back or moving the history slider does not delete
-        anything. Stepping forward again replays the recorded steps.
   \item \textbf{Editing data during a run.} In \emph{Add} or \emph{Remove} mode, a click adds or
         deletes a point, also in the middle of a run. If a learned point is removed, the network
         learns the earlier points again without it.

@@ -172,14 +172,30 @@ state after step $n$). Seeking back restores a snapshot \emph{without} discardin
 stepping forward replays the recorded steps. Samples can be appended during a run. Removing a
 sample discards only the part of the history that depends on it.
 
+\paragraph{Algorithm adapters.} The GUI never asks which algorithm is running. Everything that
+depends on the variant is collected in one \code{AlgorithmAdapter} class per algorithm:
+\begin{itemize}
+  \item how to create the algorithm, and a list of \code{ParameterSpec}s (name, range, default,
+        help text) from which the parameter form is generated automatically,
+  \item the list of phases shown in the phase strip,
+  \item plain-language descriptions and tooltips for every event type, and which event assigns an
+        input to a category,
+  \item the geometry of a category (\code{CategoryShape}: box, circle or ellipse) used for drawing,
+        hit-testing and the inspector.
+\end{itemize}
+The three variants that use the choice / vigilance / reset search share a common base class
+(\code{SearchARTAdapter}) with the phase list and wording, so a subclass only adds creation,
+parameters and geometry. Event type names are translated into meanings only inside the adapters.
+All adapters are registered in one list, which fills the algorithm selector. A new algorithm
+therefore needs only a \code{BaseART} implementation, an adapter and a registry entry.
+
 \paragraph{GUI layer.} \code{ApplicationController} is the only component that talks to the
-engine. Everything algorithm-specific (parameter editors, plain-language event descriptions,
-category geometry) is provided by an \code{AlgorithmAdapter}, so neither the controller nor the
-panels contain algorithm-specific branches. A new algorithm only needs a \code{BaseART}
-implementation, an adapter and a registry entry. Data flows one way. Panels emit Qt signals for
-user intent. After each change, the controller builds an immutable \code{ExecutionView} snapshot,
-which every panel renders. When a parameter changes, the network is rebuilt and re-run up to the
-same number of processed points, so the history always matches the current parameters.
+engine. It contains no ART math and asks the active adapter for everything algorithm-specific,
+so neither the controller nor the panels contain algorithm-specific branches. Data flows one way.
+Panels emit Qt signals for user intent. After each change, the controller builds an immutable
+\code{ExecutionView} snapshot, which every panel renders. When a parameter changes, the network is
+rebuilt and re-run up to the same number of processed points, so the history always matches the
+current parameters.
 
 % ---------------------------------------------------------------- 4
 \section{User manual}

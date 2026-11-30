@@ -1,0 +1,290 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[T1]{fontenc}
+\usepackage[a4paper,margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{./}{screenshots/}}
+\setlist{itemsep=1pt,topsep=3pt}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\norm}[1]{\lvert #1 \rvert}
+
+\begin{document}
+
+% ---------------------------------------------------------------- title page
+\begin{titlepage}
+  \centering
+  \vspace*{2cm}
+  {\large Brno University of Technology\\Faculty of Information Technology\par}
+  \vspace{0.6cm}
+  {\large SFC -- Soft Computing\par}
+  \vspace{3cm}
+  {\Huge\bfseries ART Explorer\par}
+  \vspace{0.6cm}
+  {\Large Interactive step-by-step demonstration of\\Adaptive Resonance Theory networks\par}
+  \vspace{1cm}
+  {\large Technical report\par}
+  \vfill
+  {\large Matúš Moravčík\par}
+  \vspace{0.3cm}
+  {\large \today\par}
+\end{titlepage}
+
+% ---------------------------------------------------------------- 1
+\section{Introduction}
+
+Adaptive Resonance Theory (ART) is a family of neural networks for incremental, unsupervised
+category learning. An ART network sees inputs one at a time. It can learn new
+categories at any moment without overwriting what it has already learned (the
+\emph{stability--plasticity dilemma}). It achieves this through a search cycle that is simple to
+state but hard to see from the outside. This project is a desktop application that makes the cycle
+visible. It runs an ART network on a 2-D dataset \emph{one phase transition at a time} and explains
+in plain language why every point ends up in its category.
+
+The application implements four unsupervised variants:
+\begin{itemize}
+  \item Fuzzy ART~\cite{fuzzyart}
+  \item Dual Vigilance Fuzzy ART~\cite{dvfa}
+  \item Hypersphere ART~\cite{hypersphere}
+  \item Gaussian ART~\cite{gaussian}
+\end{itemize}
+The user can step forward and back through the whole history, jump to the step that decided any
+point, edit the dataset with the mouse in the middle of a run, and change parameters, which are
+applied immediately.
+
+% ---------------------------------------------------------------- 2
+\section{Solved problem: the ART search cycle}
+
+Every implemented variant processes an input $x$ with the same cycle. The variants differ only in
+the shape of a category and in the three functions used by the cycle (Table~\ref{tab:variants}).
+
+\begin{enumerate}[label=\arabic*.]
+  \item \textbf{Choice.} Every committed category $j$ computes a choice value $T_j$, i.e.\ how well
+        it fits the input.
+  \item \textbf{Selection.} The non-rejected category $J$ with the highest $T_J$ becomes the
+        candidate.
+  \item \textbf{Vigilance.} The candidate's match value $M_J$ is compared with the vigilance
+        $\rho$.
+  \item \textbf{Reset.} If $M_J < \rho$, $J$ is rejected for this input and the search continues at
+        step 2.
+  \item \textbf{Resonance and learning.} If $M_J \ge \rho$, the candidate learns the input. If
+        every category was rejected, a new category is created around the input.
+\end{enumerate}
+
+\begin{table}[ht]
+\centering
+\small
+\renewcommand{\arraystretch}{1.35}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{2.7cm}
+  >{\centering\arraybackslash}p{3.3cm} >{\centering\arraybackslash}p{2.9cm} >{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Variant (category)} & \textbf{Choice $T_j$} & \textbf{Match $M_j$} & \textbf{Learning / new category} \\
+\midrule
+Fuzzy ART~\cite{fuzzyart} \newline (box)
+  & $\dfrac{\norm{I \wedge w_j}}{\alpha + \norm{w_j}}$
+  & $\dfrac{\norm{I \wedge w_j}}{\norm{I}}$
+  & $w_j \leftarrow \beta (I \wedge w_j) + (1-\beta) w_j$; \newline new: $w = I$ \\
+Hypersphere ART~\cite{hypersphere} \newline (circle $m_j, R_j$)
+  & $\dfrac{\bar R - \max(R_j, d_j)}{\bar R - R_j + \alpha}$
+  & $1 - \dfrac{\max(R_j, d_j)}{\bar R}$
+  & sphere moves toward $x$ and grows; \newline new: $m = x$, $R = 0$ \\
+Gaussian ART~\cite{gaussian} \newline (ellipse $\mu_j, \sigma_j, n_j$)
+  & $\log p(x \mid j) + \log \dfrac{n_j}{N}$
+  & $\exp\!\big(-\tfrac12 D_j^2\big)$
+  & running mean and std; \newline new: $\mu = x$, $\sigma = \gamma$, $n = 1$ \\
+\bottomrule
+\end{tabularx}
+\caption{Category shape and functions of the implemented variants. The match test passes when
+$M_j \ge \rho$. $I = (x, 1-x)$ is the complement-coded input, $\wedge$ the component-wise minimum,
+$\norm{\cdot}$ the $L_1$ norm, $d_j = \lVert x - m_j \rVert$, $\bar R$ the radial extent of the input
+space (the largest radius a category may reach; by default half the diagonal of the unit
+hypercube, $\sqrt{M}/2$), $N = \sum_k n_k$ and $D_j^2 = \sum_i \big((x_i-\mu_{ji})/\sigma_{ji}\big)^2$.}
+\label{tab:variants}
+\end{table}
+
+\textbf{Fuzzy ART} replaces the intersection of binary ART1 with the fuzzy AND. With
+complement coding, every category is an axis-aligned box that only grows. \textbf{Hypersphere ART}
+works on raw inputs without complement coding, and its categories are hyperspheres. \textbf{Gaussian
+ART} models each category as an axis-aligned Gaussian distribution. Its choice is a Bayesian
+discriminant, so frequently used categories are preferred. Its match is an unnormalised
+likelihood, so useful vigilance values are small (e.g.\ $\rho = 0.01$).
+\textbf{Dual Vigilance Fuzzy ART}~\cite{dvfa} extends Fuzzy ART with a second, lower vigilance
+$\rho_{lb} \le \rho_{ub}$ and groups boxes into \emph{clusters}:
+\begin{itemize}
+  \item $M_J \ge \rho_{ub}$: resonance, as in Fuzzy ART.
+  \item $\rho_{lb} \le M_J < \rho_{ub}$: a new box $w = I$ is created in $J$'s cluster.
+  \item $M_J < \rho_{lb}$: reset.
+\end{itemize}
+A cluster can therefore consist of many boxes and take an arbitrary shape. With
+$\rho_{lb} = \rho_{ub}$ the algorithm reduces to Fuzzy ART.
+
+\paragraph{Unbounded inputs.} Fuzzy ART requires inputs in $[0,1]$. In the application's
+\emph{unbounded} mode, every coordinate is first squashed by a sigmoid
+$\sigma\big((x - c)/s\big)$. The learned boxes are mapped back to raw coordinates with the
+inverse (logit) for drawing. Hypersphere and Gaussian ART work on raw coordinates directly.
+
+% ---------------------------------------------------------------- 3
+\section{Implementation}
+
+The program is written in Python~3.10+. The algorithms use NumPy, and the user
+interface uses PyQt6 and pyqtgraph. The code is split into two
+packages with a strict dependency direction: \code{gui} depends on \code{art}, and \code{art} never
+imports Qt. Figure~\ref{fig:arch} shows how a user action propagates through the system.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.62\textwidth]{architecture-flow.png}
+  \caption{Propagation of a user action. Blue arrows are requests, orange arrows results. The
+  green boxes are the two abstractions that keep the rest of the system algorithm-independent.}
+  \label{fig:arch}
+\end{figure}
+
+\paragraph{Algorithms as single-transition state machines.} Every variant implements the abstract
+class \code{BaseART}:
+\begin{itemize}
+  \item \code{start\_input(x)} arms an input, and each \code{step()} performs \emph{exactly one}
+        phase transition and returns an immutable \code{Event} (type, input, category, data).
+  \item \code{get\_state()} and \code{restore\_state()} produce and accept full deep copies of the
+        algorithm's state.
+  \item \code{predict()} classifies many points without learning. It is a vectorised copy of the
+        search, used to colour the decision regions; a test checks that it agrees with the
+        step-by-step search.
+\end{itemize}
+An explicit phase field with a copyable state was chosen over generators or a
+``learn and log'' function, because only a copyable state lets the program return to an arbitrary
+earlier step. The math (choice, match and update functions) lives in the stateless module
+\code{art.core}. Dual Vigilance Fuzzy ART is a small subclass of Fuzzy ART that overrides only the
+vigilance step and category creation.
+
+\paragraph{Execution engine and history.} \code{ExecutionEngine} drives any \code{BaseART} over
+the dataset and does not depend on any specific algorithm (a test drives it with a stub
+algorithm). After every step it records a snapshot into \code{ExecutionHistory} (snapshot $n$ = the
+state after step $n$). Seeking back restores a snapshot \emph{without} discarding later ones, and
+stepping forward replays the recorded steps. Samples can be appended during a run. Removing a
+sample discards only the part of the history that depends on it.
+
+\paragraph{GUI layer.} \code{ApplicationController} is the only component that talks to the
+engine. Everything algorithm-specific (parameter editors, plain-language event descriptions,
+category geometry) is provided by an \code{AlgorithmAdapter}, so neither the controller nor the
+panels contain algorithm-specific branches. A new algorithm only needs a \code{BaseART}
+implementation, an adapter and a registry entry. Data flows one way. Panels emit Qt signals for
+user intent. After each change, the controller builds an immutable \code{ExecutionView} snapshot,
+which every panel renders. When a parameter changes, the network is rebuilt and re-run up to the
+same number of processed points, so the history always matches the current parameters.
+
+% ---------------------------------------------------------------- 4
+\section{User manual}
+
+\subsection*{Installation, running and tests}
+Requirements: Linux with Python 3.10 or newer. There is nothing to compile. Three scripts in the
+project root do all the work:
+\begin{verbatim}
+./install.sh   # create the virtualenv env/ and install the dependencies
+./run.sh       # start the application
+./test.sh      # run the tests headless (arguments go to pytest)
+\end{verbatim}
+\code{install.sh} downloads the packages from PyPI. If a \code{wheels/} directory is next to the
+script, it installs from there and needs no network. On other systems the manual way works too:
+\mbox{\code{python -m venv env}}, activate it, \code{pip install -e '.[dev]'} and
+\code{python -m gui.main}.
+
+\subsection*{Controlling the application}
+The application starts with three generated clusters and Fuzzy ART selected.
+Figure~\ref{fig:screen} shows the main parts of the window.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\textwidth]{overview-annotated.png}
+  \caption{Main parts of the application window (Fuzzy ART in the middle of a run).}
+  \label{fig:screen}
+\end{figure}
+
+\noindent Some functions are not visible at first sight:
+\begin{itemize}
+  \item \textbf{Inspecting a point or category.} In \emph{Inspect} mode, click a point to see its
+        category, match value and status in a small card. \emph{Show decision} jumps to the step
+        where the point was assigned (and runs the simulation if this step is not computed yet).
+        The replay button goes back to just before the point was presented. Clicking a category
+        shows its size and shape, and \emph{Show creation} jumps to the step that created it.
+  \item \textbf{Going back in time.} Stepping back or moving the history slider does not delete
+        anything. Stepping forward again replays the recorded steps.
+  \item \textbf{Editing data during a run.} In \emph{Add} or \emph{Remove} mode, a click adds or
+        deletes a point, also in the middle of a run. If a learned point is removed, the network
+        learns the earlier points again without it.
+  \item \textbf{Regions.} The plane is coloured by the category that each location would join.
+        This shows the decision regions, not only the category shapes.
+  \item \textbf{Unbounded.} Uses raw coordinates outside $[0,1]$. Without it, data must lie in the
+        unit square.
+  \item \textbf{Network view.} Clicking a category in the F2 layer shows only its connections.
+  \item \textbf{Help.} The \code{?} button explains the selected algorithm, and \emph{Restore
+        defaults} resets the parameters. The enlarge button (F) hides the event log to give the
+        plot more space.
+\end{itemize}
+
+\begin{table}[ht]
+\centering
+\small
+\begin{tabular}{@{}ll@{\qquad}ll@{}}
+\toprule
+\textbf{Key} & \textbf{Action} & \textbf{Key} & \textbf{Action} \\
+\midrule
+Space & play / pause & 1 / 2 / 3 & inspect / add / remove points \\
+$\rightarrow$ / $\leftarrow$ & step forward / back & R & show category regions \\
+Home / End & back to start / run to the end & U & unbounded coordinates \\
+Ctrl+O / Ctrl+G & load / generate dataset & F & enlarge the plot \\
+Ctrl+Q & quit & F1 & help \\
+\bottomrule
+\end{tabular}
+\caption{Keyboard shortcuts.}
+\label{tab:keys}
+\end{table}
+
+% ---------------------------------------------------------------- 5
+\section{Conclusion}
+
+The application implements four ART variants as step-by-step state machines with a full,
+non-destructive history. Each phase transition is visualised and explained in plain language, so
+the user can watch the search cycle and the effect of vigilance on the categories. Thanks to the
+algorithm-independent engine and the adapter layer, other variants can be added without changing
+the rest of the application. A supervised variant such as Fuzzy ARTMAP would also need labels in
+the dataset.
+
+% ---------------------------------------------------------------- references
+\begin{thebibliography}{4}
+\small
+
+\bibitem{fuzzyart}
+G.~A. Carpenter, S.~Grossberg, and D.~B. Rosen.
+\newblock Fuzzy {ART}: Fast stable learning and categorization of analog patterns by an adaptive
+  resonance system.
+\newblock \emph{Neural Networks}, 4(6):759--771, 1991.
+
+\bibitem{hypersphere}
+G.~C. Anagnostopoulos and M.~Georgiopoulos.
+\newblock Hypersphere {ART} and {ARTMAP} for unsupervised and supervised incremental learning.
+\newblock In \emph{Proceedings of the IEEE-INNS-ENNS International Joint Conference on Neural
+  Networks (IJCNN 2000)}, volume~6, pages 59--64, 2000.
+
+\bibitem{gaussian}
+J.~R. Williamson.
+\newblock Gaussian {ARTMAP}: A neural network for fast incremental learning of noisy
+  multidimensional maps.
+\newblock \emph{Neural Networks}, 9(5):881--897, 1996.
+
+\bibitem{dvfa}
+L.~E. Brito~da~Silva, I.~Elnabarawy, and D.~C. Wunsch~II.
+\newblock Dual vigilance fuzzy adaptive resonance theory.
+\newblock \emph{Neural Networks}, 109:1--5, 2019.
+
+\end{thebibliography}
+
+\end{document}

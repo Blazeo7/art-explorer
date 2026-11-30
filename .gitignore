@@ -26,3 +26,8 @@ venv/
 
 # Bundled offline wheels (see README)
 wheels/
+
+# LaTeX build files
+*.aux
+*.log
+*.out

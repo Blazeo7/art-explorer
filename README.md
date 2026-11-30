@@ -55,12 +55,10 @@ and pip is bootstrapped.
 
 - **Online** (default): pip and the packages are downloaded from PyPI.
 - **Offline**: if a `wheels/` directory exists next to the script, everything is installed from it and no network
-  is used. To prepare it on a machine with internet access (here for Python 3.14 on x86-64 Linux):
+  is used. To prepare it, run this on a machine with internet access:
 
   ```bash
-  pip download -d wheels --only-binary=:all: --python-version 3.14 \
-      --platform manylinux_2_28_x86_64 --platform manylinux_2_17_x86_64 --platform manylinux_2_5_x86_64 \
-      numpy PyQt6 pyqtgraph pytest pip "setuptools>=61"
+  ./download-wheels.sh          # for Python 3.14 on Linux x86-64; other version: ./download-wheels.sh 3.12
   ```
 
 Manual installation on any platform: `python -m venv env`, activate it, then `pip install -e '.[dev]'`.

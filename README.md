@@ -99,6 +99,19 @@ The tests run headless (`QT_QPA_PLATFORM=offscreen`), so no display is needed.
 
 ## Screenshots
 
+**Main window** with the five main parts: algorithm and parameters, network, controls, dataset plot and event log.
+
+![Main parts of the application window](docs/screenshots/overview-annotated.png)
+
+**Inspector card** for a selected point (left) and a selected category (right). *Show decision* jumps to the step that
+decided the point, the replay button goes back to just before it was presented, and *Show creation* jumps to the step
+that created the category.
+
+<p>
+  <img src="docs/screenshots/inspect-point.png" alt="Inspecting a point" width="49%">
+  <img src="docs/screenshots/inspect-category.png" alt="Inspecting a category" width="49%">
+</p>
+
 **Fuzzy ART**, paused part-way through a run. The left side shows the parameters and the network. The plot shows
 the category boxes with their regions, and the event log lists what happened to each point.
 

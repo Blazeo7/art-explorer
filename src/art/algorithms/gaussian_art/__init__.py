@@ -2,9 +2,9 @@ from art.algorithms.gaussian_art.algorithm import (
     GaussianART,
     GaussianARTPhase,
     GaussianARTState,
+    GaussianARTEventType,
     GaussianCategory,
 )
-from art.algorithms.gaussian_art.events import GaussianARTEventType
 from art.algorithms.gaussian_art.parameters import GaussianARTParameters
 
 __all__ = [

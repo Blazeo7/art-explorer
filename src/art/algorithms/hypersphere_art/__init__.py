@@ -3,8 +3,8 @@ from art.algorithms.hypersphere_art.algorithm import (
     HypersphereART,
     HypersphereARTPhase,
     HypersphereARTState,
+    HypersphereARTEventType,
 )
-from art.algorithms.hypersphere_art.events import HypersphereARTEventType
 from art.algorithms.hypersphere_art.parameters import HypersphereARTParameters
 
 __all__ = [

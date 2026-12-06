@@ -59,7 +59,9 @@ class SearchART(BaseART):
     * `_input_size(record)`: encoded input size a category accepts.
     * `_choices(X)`, `_matches(X)`: (n_inputs, n_categories) arrays of T and match
       values of encoded inputs X against all categories. Used by the step-by-step
-      search *and* by predict(), so both agree by construction.
+      search *and* by predict(), so both agree by construction. They see all
+      categories at once (Gaussian ART's prior needs Σn) and are only called
+      when at least one category exists.
     * `_new_category(new_id, x, cluster)` → record committed for input x.
     * `_creation_data(record)` → CATEGORY_CREATED payload.
     * `_learn(record, x)` → updates the record in place, returns the WEIGHTS_UPDATED payload.

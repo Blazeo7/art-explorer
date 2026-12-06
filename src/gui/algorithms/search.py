@@ -1,6 +1,6 @@
 """Shared adapter for ART variants built on the classic search cycle.
 
-Fuzzy ART and Hypersphere ART both emit the same event types
+Every `art.algorithms.search_art.SearchART` variant emits the same event types
 (CHOICE_CALCULATED → CATEGORY_SELECTED → VIGILANCE_TESTED →
 CATEGORY_REJECTED … | RESONANCE → WEIGHTS_UPDATED, or CATEGORY_CREATED), so
 they share the plain-language explanations defined here. Subclasses set

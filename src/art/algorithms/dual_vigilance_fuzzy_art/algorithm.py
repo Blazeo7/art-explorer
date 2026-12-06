@@ -4,14 +4,14 @@ from enum import Enum
 from typing import Any, Callable, Dict, List, Optional
 
 from art.algorithms.dual_vigilance_fuzzy_art.parameters import DualVigilanceFuzzyARTParameters
-from art.algorithms.fuzzy_art import events as ev
-from art.algorithms.fuzzy_art.algorithm import FuzzyART, FuzzyARTPhase
-from art.core.functions import match_function
+from art.algorithms.fuzzy_art.algorithm import FuzzyART
+from art.algorithms.search_art import SearchPhase
+from art.algorithms.search_art import events as ev
 from art.execution.events import Event
 
 
 class DualVigilancePhase(str, Enum):
-    """Phase added on top of FuzzyARTPhase."""
+    """Phase added on top of SearchPhase."""
 
     EXTENSION = "EXTENSION"  # candidate failed ρ_ub but passed ρ_lb: grow its cluster
 
@@ -61,18 +61,17 @@ class DualVigilanceFuzzyART(FuzzyART):
 
     def _step_vigilance(self) -> Event:
         s, p = self._state, self._parameters
-        category = self._category(s.selected_id)
-        s.match_value = match_function(s.coded_input, category.weight)
+        s.match_value = self._match(s.selected_id)
         passed_upper = s.match_value >= p.rho
         passed_lower = s.match_value >= p.rho_lb
         if passed_upper:
-            s.phase = FuzzyARTPhase.RESONANCE
+            s.phase = SearchPhase.RESONANCE
         elif passed_lower:
             s.phase = DualVigilancePhase.EXTENSION
         else:
-            s.phase = FuzzyARTPhase.REJECTION
+            s.phase = SearchPhase.REJECTION
         return ev.vigilance_tested(
-            s.input_index, category.id, s.match_value, p.rho, passed_upper,
+            s.input_index, s.selected_id, s.match_value, p.rho, passed_upper,
             lower_vigilance=p.rho_lb, passed_lower=passed_lower,
         )
 

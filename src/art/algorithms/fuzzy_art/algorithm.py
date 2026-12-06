@@ -23,6 +23,10 @@ class FuzzyARTState(SearchState):
     def coded_input(self) -> Optional[np.ndarray]:
         return self.input
 
+    @coded_input.setter
+    def coded_input(self, value: Optional[np.ndarray]) -> None:
+        self.input = value
+
 
 class FuzzyART(SearchART):
     """Fuzzy ART (Carpenter, Grossberg & Rosen, 1991).

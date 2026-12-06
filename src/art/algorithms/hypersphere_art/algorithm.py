@@ -38,6 +38,10 @@ class HypersphereARTState(SearchState):
     def spheres(self) -> List[Hypersphere]:
         return self.categories
 
+    @spheres.setter
+    def spheres(self, value: List[Hypersphere]) -> None:
+        self.categories = value
+
 
 class HypersphereART(SearchART):
     """Hypersphere ART (Anagnostopoulos & Georgiopoulos, 2000).

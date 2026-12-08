@@ -23,6 +23,8 @@ class GaussianARTAdapter(SearchARTAdapter):
     key = "gaussian_art"
     name = "Gaussian ART"
     region_noun = "ellipse"
+    algorithm_class = GaussianART
+    parameters_class = GaussianARTParameters
     summary = ("Unsupervised clustering. Each category is a Gaussian (a mean and a spread); "
                "the ellipse shows where it still accepts points.")
     parameters = (
@@ -66,12 +68,12 @@ together, its spread gets smaller.</p>
     # ------------------------------------------------------------- creation
 
     def create(self) -> GaussianART:
-        return GaussianART()
+        return self.algorithm_class()
 
     def build_parameters(self, values: Mapping[str, Any], unbounded: bool = False) -> GaussianARTParameters:
         defaults = self.default_values()
         merged = {**defaults, **{k: v for k, v in values.items() if k in defaults}}
-        return GaussianARTParameters(rho=float(merged["rho"]), gamma=float(merged["gamma"]))
+        return self.parameters_class(**{k: float(v) for k, v in merged.items()})
 
     # ---------------------------------------------------------- event meaning
 

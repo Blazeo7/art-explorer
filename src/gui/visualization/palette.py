@@ -117,6 +117,7 @@ DARK = Theme(
     categories=(
         "#4e9af1", "#f1a14e", "#5fd38d", "#e86a92", "#b07cf0",
         "#e5d44e", "#4ed1d1", "#f06a4e", "#9acd32", "#c98bdb",
+        "#c8996a", "#8e8ef5",
     ),
     window="#000000",
     panel="#0b0b0b",
@@ -198,6 +199,7 @@ LIGHT = Theme(
     categories=(
         "#1f6fd1", "#e07800", "#1e9e50", "#d6336c", "#8a4fd8",
         "#b59200", "#0b9aa5", "#d9481e", "#5f8f1a", "#b04fc4",
+        "#8b5a2b", "#4b4fc9",
     ),
     window="#eceef1",
     panel="#ffffff",

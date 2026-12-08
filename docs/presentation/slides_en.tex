@@ -1,0 +1,136 @@
+\tikzset{
+  step/.style={draw, rounded corners=3pt, minimum height=8mm, minimum width=22mm, align=center, font=\small},
+  flow/.style={-{Stealth[length=2mm]}, thick},
+}
+
+\begin{frame}{Learning new categories without forgetting old ones}
+  \begin{itemize}
+    \item \textbf{Stability--plasticity dilemma:} an online learner must learn new patterns
+          without overwriting what it already knows
+    \item ART: \textbf{unsupervised}, incremental clustering --- a category learns only when it is
+          similar enough to the input
+  \end{itemize}
+  \vspace{6mm}
+  \begin{center}
+    \begin{tikzpicture}[node distance=6mm and 7mm]
+      \node[step] (choice) {Choice\\$T_j$ for all $j$};
+      \node[step, right=of choice] (select) {Select\\best $J$};
+      \node[step, right=of select] (vig) {Vigilance\\$M_J \ge \rho$\,?};
+      \node[step, right=of vig] (res) {Resonance};
+      \node[step, right=of res] (learn) {Learning\\only $J$};
+      \node[step, below=of vig] (reset) {Reset $J$};
+      \node[step, below=of select, xshift=-15mm] (new) {New category};
+      \draw[flow] (choice) -- (select);
+      \draw[flow] (select) -- (vig);
+      \draw[flow] (vig) -- node[above, font=\scriptsize] {yes} (res);
+      \draw[flow] (res) -- (learn);
+      \draw[flow] (vig) -- node[right, font=\scriptsize] {no} (reset);
+      \draw[flow] (reset) -| ([xshift=4mm]select.south);
+      \draw[flow] ([xshift=-4mm]select.south) |- node[pos=0.25, left, font=\scriptsize] {all reset} (new);
+    \end{tikzpicture}
+  \end{center}
+\end{frame}
+
+\begin{frame}{ART Explorer: watch every step of the search}
+  \begin{columns}[T]
+    \begin{column}{0.62\textwidth}
+      \includegraphics[width=\linewidth]{window-light.png}
+    \end{column}
+    \begin{column}{0.36\textwidth}
+      \small
+      \begin{itemize}
+        \item Four variants: Fuzzy ART, Dual Vigilance, Hypersphere ART, Gaussian ART
+        \item Run, step, step back, jump to the decision about any point
+        \item Edit the data and the parameters during a run
+        \item Every step explained in plain language
+      \end{itemize}
+      \vspace{3mm}
+      {\footnotesize Each step is one state transition; the engine stores a snapshot after
+      every step.}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Vigilance controls the size of categories}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \centering
+      \includegraphics[width=0.85\linewidth]{rho-low.png}\\[1mm]
+      $\rho = 0.6$: few large boxes
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \centering
+      \includegraphics[width=0.85\linewidth]{rho-high.png}\\[1mm]
+      $\rho = 0.9$: many small boxes
+    \end{column}
+  \end{columns}
+  \vspace{2mm}
+  \begin{center}
+    \small Box size $\le M(1-\rho)$ \quad$\cdot$\quad too low merges clusters, too high fragments them
+  \end{center}
+\end{frame}
+
+\begin{frame}{A fitting category shape gives better clusters}
+  \begin{center}
+    \includegraphics[width=\textwidth]{ari_per_algorithm.png}
+  \end{center}
+  \small
+  \begin{itemize}
+    \item Round blobs: circles and Gaussians beat a single box (best ARI 0.95 / 0.93 vs.\ 0.84)
+    \item Dual Vigilance joins many small boxes into the true clusters (0.95)
+    \item Not shown: general performance --- one small synthetic 2-D dataset, one pass
+  \end{itemize}
+\end{frame}
+
+\appendix
+
+\begin{frame}{Backup: the four variants}
+  \renewcommand{\arraystretch}{1.6}
+  \begin{center}
+    \small
+    \begin{tabular}{@{}llll@{}}
+      \toprule
+      \textbf{Variant} & \textbf{Choice $T_j$} & \textbf{Match $M_j$} & \textbf{Learning} \\
+      \midrule
+      Fuzzy ART & $\dfrac{|I \wedge w_j|}{\alpha + |w_j|}$ & $\dfrac{|I \wedge w_j|}{|I|}$
+        & $w_j \leftarrow \beta(I \wedge w_j) + (1-\beta) w_j$ \\
+      Hypersphere ART & $\dfrac{\bar R - \max(R_j, d_j)}{\bar R - R_j + \alpha}$
+        & $1 - \dfrac{\max(R_j, d_j)}{\bar R}$ & move towards $x$, grow \\
+      Gaussian ART & $\log p(x \mid j) + \log \dfrac{n_j}{N}$ & $\exp(-\tfrac12 D_j^2)$
+        & running mean and std \\
+      Dual Vigilance & as Fuzzy ART & $\rho_{lb} \le M_J < \rho_{ub}$: new box in $J$'s cluster & \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+\end{frame}
+
+\begin{frame}{Backup: number of categories and order of inputs}
+  \begin{center}
+    \includegraphics[width=\textwidth]{vigilance_sweep.png}
+  \end{center}
+\end{frame}
+
+\begin{frame}{Backup: Dual Vigilance groups boxes into clusters}
+  \begin{center}
+    \includegraphics[height=0.75\textheight]{dual_vigilance.png}
+  \end{center}
+\end{frame}
+
+\begin{frame}{Backup: sensitivity to the order of inputs}
+  \begin{center}
+    \small
+    \begin{tabular}{@{}lccc@{}}
+      \toprule
+      \textbf{Variant} & \textbf{Categories} & \textbf{Clusters} & \textbf{ARI} \\
+       & min / med. / max & min / med. / max & default / mean / min \\
+      \midrule
+      Fuzzy ART ($\rho = 0.75$) & 3 / 4 / 6 & = categories & 0.52 / 0.60 / 0.37 \\
+      Dual Vigilance ($0.9$, $0.85$) & 13 / 16 / 22 & 2 / 3 / 4 & 1.00 / 0.79 / 0.56 \\
+      Hypersphere ART ($\rho = 0.75$) & 3 / 3 / 4 & = categories & 0.95 / 0.93 / 0.56 \\
+      Gaussian ART ($\rho = 0.01$) & 2 / 3 / 5 & = categories & 0.95 / 0.80 / 0.47 \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  \vspace{3mm}
+  {\small 20 presentation orders of the default dataset.}
+\end{frame}

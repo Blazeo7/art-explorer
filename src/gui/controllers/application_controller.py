@@ -417,16 +417,18 @@ class ApplicationController(QObject):
         for cid in assignments.values():
             counts[cid] = counts.get(cid, 0) + 1
 
-        categories = tuple(
-            CategoryView(
+        def category_view(c) -> CategoryView:
+            weight = np.asarray(c.weight, dtype=float)
+            return CategoryView(
                 id=int(c.id),
-                weight=np.asarray(c.weight, dtype=float),
+                weight=weight,
                 n_points=counts.get(int(c.id), 0),
-                shape=adapter.category_shape(np.asarray(c.weight, dtype=float), n_dims, self._parameters),
+                shape=adapter.category_shape(weight, n_dims, self._parameters),
                 cluster=getattr(c, "cluster", None),
+                reach=adapter.reach_shape(weight, n_dims, self._parameters),
             )
-            for c in self._algorithm.categories
-        )
+
+        categories = tuple(category_view(c) for c in self._algorithm.categories)
 
         last = self._events[position - 1] if position > 0 else None
         current = last.input_index if last is not None else None

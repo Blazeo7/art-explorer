@@ -8,7 +8,7 @@ from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QBrush, QColor, QPainterPath, QPen
 from PyQt6.QtWidgets import QGraphicsPathItem, QGraphicsRectItem
 
-from gui.models import CategoryView, Dataset, ExecutionView
+from gui.models import CategoryShape, CategoryView, Dataset, ExecutionView
 from gui.visualization.palette import category_color, qcolor, theme
 
 INSPECT, ADD, REMOVE = "inspect", "add", "remove"
@@ -58,6 +58,7 @@ class DatasetPlot(pg.PlotWidget):
         self._hover: Optional[int] = None
         self._brushes: Dict[int, QBrush] = {}
         self._outlines: List[QGraphicsPathItem] = []
+        self._reaches: List[QGraphicsPathItem] = []  # dotted lower-vigilance outlines (dual vigilance)
         self._labels: List[pg.TextItem] = []
 
         self._frame = QGraphicsRectItem(QRectF(0.0, 0.0, 1.0, 1.0))  # the unit box, shown in bounded mode
@@ -324,6 +325,7 @@ class DatasetPlot(pg.PlotWidget):
 
         self._draw_regions(view)
         self._draw_shapes(view)
+        self._draw_reaches(view)
         self._draw_centers(view)
 
     def _draw_centers(self, view: ExecutionView) -> None:
@@ -392,27 +394,16 @@ class DatasetPlot(pg.PlotWidget):
 
         for cat, outline, label in zip(shaped, self._outlines, self._labels):
             shape = cat.shape
-            path = QPainterPath()
+            path = self._path(shape, ax, ay, one_d)
             if one_d:
-                x0, x1 = float(shape.lower[ax]), float(shape.upper[ax])
-                path.addRect(QRectF(x0, -0.02, x1 - x0, 0.04))
                 label.setAnchor((0, 0))
-                label.setPos(x0, 0.02)
+                label.setPos(float(shape.lower[ax]), 0.02)
             elif shape.kind in ("sphere", "ellipse"):
-                cx, cy = float(shape.center[ax]), float(shape.center[ay])
-                if shape.kind == "sphere":
-                    rx = ry = shape.radius
-                else:
-                    rx, ry = float(shape.radii[ax]), float(shape.radii[ay])
-                path.addEllipse(QPointF(cx, cy), rx, ry)
                 label.setAnchor((0.5, 1))
-                label.setPos(cx, cy + ry)
+                label.setPos(float(shape.center[ax]), float(shape.upper[ay]))
             else:
-                x0, x1 = float(shape.lower[ax]), float(shape.upper[ax])
-                y0, y1 = float(shape.lower[ay]), float(shape.upper[ay])
-                path.addRect(QRectF(x0, y0, x1 - x0, y1 - y0))
                 label.setAnchor((0, 0))
-                label.setPos(x0, y1)
+                label.setPos(float(shape.lower[ax]), float(shape.upper[ay]))
             outline.setPath(path)
             outline.setPen(self._outline_pen(cat, view))
             fill = category_color(view.color_index(cat.id))
@@ -422,6 +413,53 @@ class DatasetPlot(pg.PlotWidget):
             label.setText(f"C{cat.id}")
             label.setColor(category_color(view.color_index(cat.id)))
             label.setVisible(True)
+
+    def _draw_reaches(self, view: ExecutionView) -> None:
+        """Dotted outline of where each category's cluster still takes a point (lower vigilance ρ_lb)."""
+        ax, ay = self._axes()
+        one_d = self._dataset.n_dims == 1
+        reaching = [c for c in view.categories if c.reach is not None]
+        while len(self._reaches) < len(reaching):
+            item = QGraphicsPathItem()
+            item.setZValue(0.5)  # below the category outlines
+            item.setBrush(QBrush(Qt.BrushStyle.NoBrush))
+            self.addItem(item)
+            self._reaches.append(item)
+        for item in self._reaches[len(reaching):]:
+            item.setVisible(False)
+        states = theme().states
+        for cat, item in zip(reaching, self._reaches):
+            state = view.category_states.get(cat.id)
+            if cat.id == view.selected_category:
+                color, width = QColor(theme().selection), 1.6
+            elif state in states:
+                color, width = QColor(states[state]), 1.6
+            else:
+                color, width = category_color(view.color_index(cat.id)), 1.0
+                color.setAlpha(theme().reach_alpha)
+            pen = QPen(color, width)
+            pen.setStyle(Qt.PenStyle.DotLine)
+            pen.setCosmetic(True)
+            item.setPen(pen)
+            item.setPath(self._path(cat.reach, ax, ay, one_d))
+            item.setVisible(True)
+
+    @staticmethod
+    def _path(shape: CategoryShape, ax: int, ay: int, one_d: bool) -> QPainterPath:
+        """Outline of a shape projected onto the plotted axes (a thin bar in 1-D)."""
+        path = QPainterPath()
+        if one_d:
+            x0, x1 = float(shape.lower[ax]), float(shape.upper[ax])
+            path.addRect(QRectF(x0, -0.02, x1 - x0, 0.04))
+        elif shape.kind in ("sphere", "ellipse"):
+            cx, cy = float(shape.center[ax]), float(shape.center[ay])
+            rx, ry = (shape.radius, shape.radius) if shape.kind == "sphere" else (shape.radii[ax], shape.radii[ay])
+            path.addEllipse(QPointF(cx, cy), float(rx), float(ry))
+        else:
+            x0, x1 = float(shape.lower[ax]), float(shape.upper[ax])
+            y0, y1 = float(shape.lower[ay]), float(shape.upper[ay])
+            path.addRect(QRectF(x0, y0, x1 - x0, y1 - y0))
+        return path
 
     @staticmethod
     def _outline_pen(cat: CategoryView, view: ExecutionView) -> QPen:

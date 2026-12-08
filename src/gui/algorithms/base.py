@@ -141,6 +141,11 @@ class AlgorithmAdapter(ABC):
         """Region a category covers in input space (box or sphere), if it has one."""
         return None
 
+    def reach_shape(self, weight: np.ndarray, n_dims: int, parameters: Any) -> Optional["CategoryShape"]:
+        """Wider region where an input only passes the lower vigilance and joins the category's cluster
+        (dual vigilance variants whose reach has a simple shape)."""
+        return None
+
     def input_vector(self, x: np.ndarray, parameters: Any) -> np.ndarray:
         """Vector presented to the input layer for a raw sample."""
         return np.asarray(x, dtype=float)

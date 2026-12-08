@@ -181,6 +181,7 @@ class CategoryView:
     n_points: int = 0
     shape: Optional[CategoryShape] = None
     cluster: Optional[int] = None  # set by algorithms that group categories into clusters
+    reach: Optional[CategoryShape] = None  # where an input still joins the category's cluster (lower vigilance)
 
 
 def cluster_name(cluster: int) -> str:

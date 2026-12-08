@@ -75,6 +75,7 @@ class Theme:
     region_lighter: int
     region_alpha: int
     shape_fill_alpha: int
+    reach_alpha: int  # dotted lower-vigilance outline of dual vigilance categories
 
     # Network view
     net_text: str
@@ -177,6 +178,7 @@ DARK = Theme(
     region_lighter=115,
     region_alpha=62,
     shape_fill_alpha=22,
+    reach_alpha=150,
     net_text="#cfcfcf",
     f1_fill="#4e7ab0",
     f1_pen="#6f8fb8",
@@ -259,6 +261,7 @@ LIGHT = Theme(
     region_lighter=100,
     region_alpha=46,
     shape_fill_alpha=18,
+    reach_alpha=170,
     net_text="#30363d",
     f1_fill="#3d73c4",
     f1_pen="#2f5f9e",

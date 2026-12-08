@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
+import os
+from typing import Optional, Sequence
+
 from PyQt6.QtGui import QColor, QPalette
 from PyQt6.QtWidgets import QApplication
 
 from gui.visualization.palette import THEMES, Theme, set_theme
+
+ENV_VAR = "ART_THEME"
+DEFAULT_THEME = "dark"
+
 
 def stylesheet(t: Theme) -> str:
     chips = "\n".join(
@@ -75,3 +82,12 @@ def apply_theme(app: QApplication, value: Theme | str) -> Theme:
     app.setStyleSheet(stylesheet(t))
     return t
 
+
+def requested_theme(argv: Sequence[str], environ: Optional[dict] = None) -> str:
+    """Theme name asked for on the command line (`--light` / `--dark`) or in $ART_THEME; dark otherwise."""
+    if "--light" in argv:
+        return "light"
+    if "--dark" in argv:
+        return "dark"
+    name = (os.environ if environ is None else environ).get(ENV_VAR, "").strip().lower()
+    return name if name in THEMES else DEFAULT_THEME

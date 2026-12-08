@@ -21,6 +21,7 @@ def vigilance_scale(rho: float) -> float:
 
 class GaussianARTAdapter(SearchARTAdapter):
     key = "gaussian_art"
+    family = "Gaussian ART"
     name = "Gaussian ART"
     region_noun = "ellipse"
     algorithm_class = GaussianART

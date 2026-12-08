@@ -14,6 +14,7 @@ from gui.models import CategoryShape
 
 class FuzzyARTAdapter(SearchARTAdapter):
     key = "fuzzy_art"
+    family = "Fuzzy ART"
     name = "Fuzzy ART"
     region_noun = "box"
     algorithm_class = FuzzyART

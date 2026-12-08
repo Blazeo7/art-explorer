@@ -492,3 +492,66 @@ def test_choice_parameter_slider_is_logarithmic(app):
     assert editor.slider.value() == span // 7
     editor.set_value(1000.0)
     assert editor.slider.value() == editor.slider.maximum()
+
+
+def test_decide_now_presents_a_waiting_point_next(controller):
+    controller.step()  # point 0 is being processed
+    moved = controller.view().dataset.data[3].copy()
+    controller.decide_now(3)
+    view = controller.view()
+    assert view.processed == 2, "the point in progress is finished, then the chosen point is decided"
+    assert view.dataset.data[1].tolist() == moved.tolist() and view.selected_sample == 1
+    assert view.selected_record.end_step == view.position
+    assert view.dataset.n_samples == 4 and not controller.errors
+
+
+def test_decide_now_on_a_decided_point_shows_its_decision(controller):
+    controller.run_to_end()
+    controller.seek(0)
+    controller.decide_now(2)
+    view = controller.view()
+    assert view.selected_record.end_step == view.position and view.dataset.data[2].tolist() == POINTS[2]
+
+
+def test_probe_reports_choice_and_match(controller):
+    controller.run_to_end()
+    centre = controller.view().categories[0].shape.midpoint
+    probe = controller.probe(0, centre)
+    assert probe.verdict == "learn" and probe.rank == 1 and probe.match == pytest.approx(1.0, abs=0.3)
+    far = controller.probe(0, (1.0, 1.0) if centre[0] < 0.5 else (0.0, 0.0))
+    assert far.match < probe.match
+    assert controller.probe(99, centre) is None and controller.probe(0, (0.5,)) is None
+
+
+def test_probe_with_dual_vigilance_can_join_the_cluster(controller):
+    controller.set_dataset(Dataset(np.array([[0.2, 0.2]]), "one"))
+    controller.set_algorithm("dual_vigilance_hypersphere_art")
+    controller.set_parameters({"rho": 0.9, "rho_lb": 0.7, "r_bar": 1.0})
+    controller.run_to_end()
+    verdicts = [controller.probe(0, (0.2 + d, 0.2)).verdict for d in (0.05, 0.2, 0.5)]
+    assert verdicts == ["learn", "join", "reject"]
+
+
+def test_dual_vigilance_switch_keeps_shared_values(controller):
+    assert controller.set_parameters({"rho": 0.6, "beta": 0.5})
+    controller.set_dual_vigilance(True)
+    view = controller.view()
+    assert view.algorithm.key == "dual_vigilance_fuzzy_art"
+    values = view.parameter_values
+    assert values["rho"] == 0.6 and values["beta"] == 0.5
+    assert values["rho_lb"] == pytest.approx(0.6 * 0.8 / 0.9, abs=0.01) and values["rho_lb"] < values["rho"]
+    controller.set_dual_vigilance(False)
+    assert controller.view().algorithm.key == "fuzzy_art" and controller.view().parameter_values["rho"] == 0.6
+
+
+def test_regions_fade_where_a_point_only_joins_the_cluster(controller):
+    controller.set_dataset(Dataset(np.array([[0.3, 0.3], [0.7, 0.7]]), "two"))
+    controller.set_algorithm("dual_vigilance_hypersphere_art")
+    controller.run_to_end()
+    controller.set_show_regions(True)
+    view = controller.view()
+    covered = view.regions >= 0
+    assert view.region_learns[covered].any() and not view.region_learns[covered].all()
+    controller.set_algorithm("hypersphere_art")
+    view = controller.view()
+    assert view.region_learns[view.regions >= 0].all(), "plain variants always learn where they accept"

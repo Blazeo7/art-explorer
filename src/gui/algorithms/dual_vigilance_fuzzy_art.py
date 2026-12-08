@@ -11,6 +11,7 @@ class DualVigilanceFuzzyARTAdapter(dv.DualVigilanceAdapterMixin, FuzzyARTAdapter
     """Fuzzy ART adapter plus the second vigilance and cluster wording."""
 
     key = "dual_vigilance_fuzzy_art"
+    dual = True
     name = "Dual Vigilance Fuzzy ART"
     algorithm_class = DualVigilanceFuzzyART
     parameters_class = DualVigilanceFuzzyARTParameters

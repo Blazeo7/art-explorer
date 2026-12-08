@@ -16,6 +16,7 @@ class DualVigilanceGaussianARTAdapter(dv.DualVigilanceAdapterMixin, GaussianARTA
     """Gaussian ART adapter plus the second vigilance and cluster wording."""
 
     key = "dual_vigilance_gaussian_art"
+    dual = True
     name = "Dual Vigilance Gaussian ART"
     algorithm_class = DualVigilanceGaussianART
     parameters_class = DualVigilanceGaussianARTParameters

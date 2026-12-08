@@ -68,6 +68,8 @@ class AlgorithmAdapter(ABC):
 
     key: str = ""
     name: str = ""
+    family: str = ""   # tab the algorithm lives under; variants of one family differ only by `dual`
+    dual: bool = False  # the dual vigilance variant of its family
     summary: str = ""
     explanation_html: str = ""
     parameters: Tuple[ParameterSpec, ...] = ()

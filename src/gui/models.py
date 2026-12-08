@@ -70,6 +70,14 @@ class Dataset:
             raise IndexError(f"Point index {index} out of range")
         return replace(self, data=np.delete(self.data, index, axis=0))
 
+    def with_moved(self, index: int, to: int) -> "Dataset":
+        """The same points with point `index` moved to position `to` (the presentation order)."""
+        if not (0 <= index < self.n_samples and 0 <= to < self.n_samples):
+            raise IndexError(f"Point index {index} or target {to} out of range")
+        order = list(range(self.n_samples))
+        order.insert(to, order.pop(index))
+        return replace(self, data=self.data[order])
+
     @classmethod
     def empty(cls, n_dims: int = 2) -> "Dataset":
         return cls(np.empty((0, n_dims)), "empty canvas")
@@ -175,6 +183,29 @@ class CategoryShape:
 
 
 @dataclass(frozen=True)
+class Probe:
+    """Choice and match of one category for an arbitrary location (the plot's right-drag probe)."""
+
+    category_id: int
+    point: Tuple[float, ...]
+    choice: float
+    match: float
+    rank: int                   # 1 = this category would be tried first
+    n_categories: int
+    vigilance: float            # ρ (ρ_ub for dual vigilance)
+    lower_vigilance: Optional[float] = None
+
+    @property
+    def verdict(self) -> str:
+        """learn | join (dual vigilance: new category in the cluster) | reject."""
+        if self.match >= self.vigilance:
+            return "learn"
+        if self.lower_vigilance is not None and self.match >= self.lower_vigilance:
+            return "join"
+        return "reject"
+
+
+@dataclass(frozen=True)
 class CategoryView:
     id: int
     weight: np.ndarray
@@ -231,6 +262,7 @@ class ExecutionView:
     input_vector: Optional[np.ndarray] = None
     input_labels: Tuple[str, ...] = ()
     regions: Optional[np.ndarray] = None  # category id per cell (-1 = none), cells span region_rect
+    region_learns: Optional[np.ndarray] = None  # per cell: the category learns (else only joins its cluster)
     region_rect: Optional[Tuple[float, float, float, float]] = None  # x0, x1, y0, y1
     unbounded: bool = False  # raw coordinates instead of the unit box [0, 1]
     show_regions: bool = False

@@ -47,6 +47,11 @@ class Theme:
     chip_hover: str
     chip_checked: str
     header_bg: str
+    accent: str          # selected tab, switch, slider fill
+    accent_bg: str       # background of a selected segment
+    on_accent: str       # text / icons drawn on the accent colour
+    track: str           # slider groove, switch off, progress background
+    handle: str          # slider handle and switch knob
 
     # Icon colours by role (tool buttons, chips)
     icons: Mapping[str, str]
@@ -76,6 +81,8 @@ class Theme:
     region_alpha: int
     shape_fill_alpha: int
     reach_alpha: int  # dotted lower-vigilance outline of dual vigilance categories
+    region_faded_alpha: int  # region cells where a point only passes the lower vigilance
+    probe_bg: RGBA           # label of the right-drag probe
 
     # Network view
     net_text: str
@@ -147,11 +154,17 @@ DARK = Theme(
     chip_hover="#202020",
     chip_checked="#1d2430",
     header_bg="#111111",
+    accent="#8ab4f8",
+    accent_bg="#1b2638",
+    on_accent="#0b0b0b",
+    track="#2a2a2a",
+    handle="#e6e6e6",
     icons={
         "default": "#e6e6e6", "neutral": "#bdbdbd", "close": "#9a9a9a", "disabled": "#555555",
         "play": "#3ddc84", "pause": "#ffc857", "accent": "#8ab4f8",
         "load": "#f1a14e", "generate": "#b07cf0", "inspect": "#8ab4f8", "add": "#3ddc84",
         "remove": "#ff6b6b", "regions": "#e5d44e", "unbounded": "#4ed1d1",
+        "on_accent": "#0b0b0b", "theme": "#ffc857",
     },
     states={"active": "#ffd54a", "rejected": "#ff5f5f", "resonant": "#3ddc84"},
     neutral_tone="#9fb3c8",
@@ -179,6 +192,8 @@ DARK = Theme(
     region_alpha=62,
     shape_fill_alpha=22,
     reach_alpha=150,
+    region_faded_alpha=22,
+    probe_bg=(17, 17, 17, 230),
     net_text="#cfcfcf",
     f1_fill="#4e7ab0",
     f1_pen="#6f8fb8",
@@ -230,11 +245,17 @@ LIGHT = Theme(
     chip_hover="#e8eaee",
     chip_checked="#e3ecfb",
     header_bg="#f4f5f7",
+    accent="#1a66d9",
+    accent_bg="#e3ecfb",
+    on_accent="#ffffff",
+    track="#d5d8dd",
+    handle="#ffffff",
     icons={
         "default": "#2b3036", "neutral": "#5f6670", "close": "#7a8089", "disabled": "#b8bcc2",
         "play": "#1a8f4a", "pause": "#c27c00", "accent": "#1a66d9",
         "load": "#d27000", "generate": "#7a45d0", "inspect": "#1a66d9", "add": "#1a8f4a",
         "remove": "#d93025", "regions": "#977800", "unbounded": "#0b8f99",
+        "on_accent": "#ffffff", "theme": "#4b4fc9",
     },
     states={"active": "#b07a00", "rejected": "#d93025", "resonant": "#1a9b4b"},
     neutral_tone="#4f6378",
@@ -262,6 +283,8 @@ LIGHT = Theme(
     region_alpha=46,
     shape_fill_alpha=18,
     reach_alpha=170,
+    region_faded_alpha=16,
+    probe_bg=(255, 255, 255, 240),
     net_text="#30363d",
     f1_fill="#3d73c4",
     f1_pen="#2f5f9e",

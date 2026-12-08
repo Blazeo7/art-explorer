@@ -15,6 +15,8 @@ class HypersphereARTAdapter(SearchARTAdapter):
     key = "hypersphere_art"
     name = "Hypersphere ART"
     region_noun = "circle"
+    algorithm_class = HypersphereART
+    parameters_class = HypersphereARTParameters
     summary = "Unsupervised clustering. Each category is a circle (hypersphere) that grows to cover its points."
     parameters = (
         ParameterSpec(
@@ -67,18 +69,14 @@ complement coding.</p>
     # ------------------------------------------------------------- creation
 
     def create(self) -> HypersphereART:
-        return HypersphereART()
+        return self.algorithm_class()
 
     def build_parameters(self, values: Mapping[str, Any], unbounded: bool = False) -> HypersphereARTParameters:
         defaults = self.default_values()
         merged = {**defaults, **{k: v for k, v in values.items() if k in defaults}}
-        r_bar = float(merged["r_bar"])
-        return HypersphereARTParameters(
-            alpha=float(merged["alpha"]),
-            beta=float(merged["beta"]),
-            rho=float(merged["rho"]),
-            r_bar=r_bar if r_bar > 0.0 else None,
-        )
+        kwargs = {k: float(v) for k, v in merged.items()}
+        kwargs["r_bar"] = kwargs["r_bar"] if kwargs["r_bar"] > 0.0 else None  # 0 = auto
+        return self.parameters_class(**kwargs)
 
     # ---------------------------------------------------------- event meaning
 

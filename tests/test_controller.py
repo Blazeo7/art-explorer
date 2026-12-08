@@ -4,7 +4,7 @@ import pytest
 pytest.importorskip("PyQt6")
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
-from gui.algorithms import FuzzyARTAdapter  # noqa: E402
+from gui.algorithms import ALGORITHMS, FuzzyARTAdapter  # noqa: E402
 from gui.controllers.application_controller import ApplicationController  # noqa: E402
 from gui.models import Dataset  # noqa: E402
 
@@ -218,10 +218,19 @@ def test_gaussian_regions_and_story(controller):
     assert controller.view().processed == 4
 
 
-def test_dual_vigilance_clusters(controller):
+DUAL_VIGILANCE = {
+    "dual_vigilance_fuzzy_art": ({"rho": 0.95, "rho_lb": 0.8}, "box"),
+    "dual_vigilance_hypersphere_art": ({"rho": 0.9, "rho_lb": 0.7}, "circle"),
+    "dual_vigilance_gaussian_art": ({"rho": 0.5, "rho_lb": 0.05}, "ellipse"),
+}
+
+
+@pytest.mark.parametrize("key", list(DUAL_VIGILANCE))
+def test_dual_vigilance_clusters(controller, key):
+    values, noun = DUAL_VIGILANCE[key]
     controller.set_dataset(Dataset(np.array([[0.2, 0.2], [0.35, 0.2], [0.9, 0.9]]), "dv"))
-    controller.set_algorithm("dual_vigilance_fuzzy_art")
-    assert controller.set_parameters({"rho": 0.95, "rho_lb": 0.8})
+    controller.set_algorithm(key)
+    assert controller.set_parameters(values)
     controller.run_to_end()
     view = controller.view()
     # point 2 is too far for C0 but close to its cluster → new box C1 in cluster 0; point 3 starts cluster 1
@@ -230,15 +239,21 @@ def test_dual_vigilance_clusters(controller):
     assert view.color_index(1) == view.color_index(0) != view.color_index(2)
     assert view.category_name(1) == "C1 (cluster A)"
     controller.select_sample(1)
-    story = controller.view().algorithm.decision_story(controller.view().selected_events)
-    assert any("added to cluster A" in line.text for line in story)
+    view = controller.view()
+    story = view.algorithm.decision_story(view.selected_events)
+    assert any(f"New {noun} C1 added to cluster A" in line.text for line in story)
+    created = view.selected_events[-1]
+    assert view.algorithm.describe_event(created).startswith(f"New {noun} C1 is created")
+    vigilance = next(e for e in view.selected_events if e.type_name == "VIGILANCE_TESTED")
+    assert "lower vigilance ρ_lb" in view.algorithm.event_details(vigilance)
 
 
-def test_dual_vigilance_lower_clamped_to_upper(controller):
-    controller.set_algorithm("dual_vigilance_fuzzy_art")
-    assert controller.set_parameters({"rho": 0.7})
+@pytest.mark.parametrize("key", list(DUAL_VIGILANCE))
+def test_dual_vigilance_lower_clamped_to_upper(controller, key):
+    controller.set_algorithm(key)
+    assert controller.set_parameters({"rho": 0.005})
     values = controller.view().parameter_values
-    assert values["rho"] == 0.7 and values["rho_lb"] == 0.7
+    assert values["rho"] == 0.005 and values["rho_lb"] == 0.005
     assert not controller.errors
 
 
@@ -308,6 +323,8 @@ def test_inspector_card_shows_point_or_category(app):
     ("dual_vigilance_fuzzy_art", {"Points", "Cluster", "Centre", "x1 range", "x2 range"}),
     ("hypersphere_art", {"Points", "Centre", "Radius"}),
     ("gaussian_art", {"Points", "Mean μ", "Spread σ", "Learned n"}),
+    ("dual_vigilance_hypersphere_art", {"Points", "Cluster", "Centre", "Radius"}),
+    ("dual_vigilance_gaussian_art", {"Points", "Cluster", "Mean μ", "Spread σ", "Learned n"}),
 ])
 def test_category_summary_rows(controller, key, expected):
     from gui.inspection import summarize_category
@@ -339,7 +356,7 @@ def test_category_midpoints(controller):
     assert CategoryShape.ellipse([0.1, 0.9], [0.2, 0.05]).midpoint.tolist() == [0.1, 0.9]
 
 
-@pytest.mark.parametrize("key", ["fuzzy_art", "dual_vigilance_fuzzy_art", "hypersphere_art", "gaussian_art"])
+@pytest.mark.parametrize("key", [adapter.key for adapter in ALGORITHMS])
 def test_center_marks_skip_single_point_categories(app, key):
     from gui.main_window import MainWindow
 
@@ -361,14 +378,16 @@ def test_center_marks_skip_single_point_categories(app, key):
 FAR_POINTS = np.array([[-40.0, 12.0], [-38.0, 13.0], [55.0, -20.0], [57.0, -21.0]])
 
 
-@pytest.mark.parametrize("key", ["fuzzy_art", "dual_vigilance_fuzzy_art", "hypersphere_art", "gaussian_art"])
+@pytest.mark.parametrize("key", [adapter.key for adapter in ALGORITHMS])
 def test_unbounded_mode_runs_every_algorithm(controller, key):
     controller.set_algorithm(key)
     controller.set_unbounded(True)
     overrides = {"fuzzy_art": {"sigmoid_center": 0.0, "sigmoid_scale": 20.0},
                  "dual_vigilance_fuzzy_art": {"sigmoid_center": 0.0, "sigmoid_scale": 20.0},
                  "hypersphere_art": {"r_bar": 100.0},
-                 "gaussian_art": {"gamma": 5.0}}[key]
+                 "dual_vigilance_hypersphere_art": {"r_bar": 100.0},
+                 "gaussian_art": {"gamma": 5.0},
+                 "dual_vigilance_gaussian_art": {"gamma": 5.0}}[key]
     assert controller.set_parameters(overrides)
     assert controller.set_dataset(Dataset(FAR_POINTS, "far"))
     controller.run_to_end()

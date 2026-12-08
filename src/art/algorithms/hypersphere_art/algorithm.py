@@ -17,11 +17,12 @@ HypersphereARTEventType = SearchEventType
 
 @dataclass
 class Hypersphere:
-    """Hypersphere ART category: centre m and radius R."""
+    """Hypersphere ART category: centre m, radius R and an optional cluster label."""
 
     id: int
     center: np.ndarray
     radius: float = 0.0
+    cluster: Optional[int] = None
 
     def __post_init__(self) -> None:
         self.center = np.array(self.center, dtype=float, copy=True)
@@ -99,7 +100,7 @@ class HypersphereART(SearchART):
         return 1.0 - reach / self._state.r_bar
 
     def _new_category(self, new_id: int, x: np.ndarray, cluster: Optional[int]) -> Hypersphere:
-        return Hypersphere(new_id, x, 0.0)
+        return Hypersphere(new_id, x, 0.0, cluster)
 
     def _creation_data(self, record: Hypersphere) -> Dict[str, Any]:
         return {"center": record.center.tolist(), "radius": record.radius}
@@ -117,4 +118,4 @@ class HypersphereART(SearchART):
         }
 
     def _as_category(self, record: Hypersphere) -> Category:
-        return Category(record.id, np.append(record.center, record.radius))
+        return Category(record.id, np.append(record.center, record.radius), record.cluster)

@@ -20,6 +20,7 @@ Teaching tool: a PyQt6 app that runs ART algorithms step by step on 2-D data. UI
 - `Dataset` is immutable; `with_point`/`without_point` keep the `uid` so views can tell an edit (keep zoom and log) from a new dataset.
 - `AlgorithmAdapter.decision_story` is not shown in the UI but is kept as API and covered by tests; don't remove it.
 - To add an algorithm: implement it (usually on `SearchART`), write an adapter in `gui/algorithms/`, register it in `ALGORITHMS`.
+- Dual vigilance variants are the plain variant plus `DualVigilanceMixin` (art) and `DualVigilanceAdapterMixin` (gui), each listed first in the bases. The variant's category records need a `cluster` field.
 
 ## Commits and branches
 

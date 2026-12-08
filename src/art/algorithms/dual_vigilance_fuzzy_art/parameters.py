@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from art.algorithms.dual_vigilance import validate_lower_vigilance
 from art.algorithms.fuzzy_art.parameters import FuzzyARTParameters
 
 
@@ -18,5 +19,4 @@ class DualVigilanceFuzzyARTParameters(FuzzyARTParameters):
 
     def __post_init__(self) -> None:
         super().__post_init__()
-        if not 0.0 <= self.rho_lb <= self.rho:
-            raise ValueError(f"rho_lb must be in [0, rho] = [0, {self.rho}], got {self.rho_lb}")
+        validate_lower_vigilance(self.rho, self.rho_lb)

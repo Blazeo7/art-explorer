@@ -1,0 +1,4 @@
+from art.algorithms.dual_vigilance_gaussian_art.algorithm import DualVigilanceGaussianART
+from art.algorithms.dual_vigilance_gaussian_art.parameters import DualVigilanceGaussianARTParameters
+
+__all__ = ["DualVigilanceGaussianART", "DualVigilanceGaussianARTParameters"]

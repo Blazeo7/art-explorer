@@ -20,7 +20,9 @@ into something you can watch and step through.
 | Fuzzy ART | axis-aligned box | Carpenter, Grossberg & Rosen, 1991 |
 | Dual Vigilance Fuzzy ART | boxes chained into clusters of any shape | Brito da Silva, Elnabarawy & Wunsch, 2019 |
 | Hypersphere ART | circle (centre + radius) | Anagnostopoulos & Georgiopoulos, 2000 |
+| Dual Vigilance Hypersphere ART | circles chained into clusters of any shape | dual vigilance applied to Hypersphere ART |
 | Gaussian ART | ellipse (mean + per-dimension spread) | Williamson, 1996 |
+| Dual Vigilance Gaussian ART | ellipses chained into clusters of any shape | dual vigilance applied to Gaussian ART |
 
 **Features**
 

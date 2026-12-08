@@ -6,23 +6,43 @@ from typing import Any, Dict, List, Optional
 
 import numpy as np
 
-from art.algorithms.hypersphere_art.parameters import HypersphereARTParameters
-from art.algorithms.search_art import SearchART, SearchEventType, SearchPhase, SearchState
-from art.core.category import Category
+from art.algorithms.search import SearchART, SearchState
 from art.core.hypersphere import hypersphere_update
 
-HypersphereARTPhase = SearchPhase
-HypersphereARTEventType = SearchEventType
+
+@dataclass(frozen=True)
+class HypersphereARTParameters:
+    alpha: float = 0.001  # choice parameter, > 0
+    beta: float = 1.0     # learning rate, in (0, 1]
+    rho: float = 0.75     # vigilance, in [0, 1]
+    # Radial extent R̄, at least half the largest distance between inputs.
+    # None = half the diagonal of the unit hypercube, sqrt(M) / 2.
+    r_bar: Optional[float] = None
+
+    def __post_init__(self) -> None:
+        if not self.alpha > 0.0:
+            raise ValueError(f"alpha must be > 0, got {self.alpha}")
+        if not 0.0 < self.beta <= 1.0:
+            raise ValueError(f"beta must be in (0, 1], got {self.beta}")
+        if not 0.0 <= self.rho <= 1.0:
+            raise ValueError(f"rho must be in [0, 1], got {self.rho}")
+        if self.r_bar is not None and not self.r_bar > 0.0:
+            raise ValueError(f"r_bar must be > 0, got {self.r_bar}")
+
+    def radial_extent(self, n_dims: int) -> float:
+        """R̄ for inputs of `n_dims` dimensions."""
+        return self.r_bar if self.r_bar is not None else float(n_dims) ** 0.5 / 2.0
 
 
 @dataclass
 class Hypersphere:
-    """Hypersphere ART category: centre m, radius R and an optional cluster label."""
+    """Hypersphere ART category: centre m and radius R."""
 
     id: int
     center: np.ndarray
     radius: float = 0.0
     cluster: Optional[int] = None
+    label: Optional[int] = None
 
     def __post_init__(self) -> None:
         self.center = np.array(self.center, dtype=float, copy=True)
@@ -34,14 +54,6 @@ class HypersphereARTState(SearchState):
     """Categories are `Hypersphere`s on the raw input."""
 
     r_bar: Optional[float] = None  # radial extent in use, fixed by the first input
-
-    @property
-    def spheres(self) -> List[Hypersphere]:
-        return self.categories
-
-    @spheres.setter
-    def spheres(self, value: List[Hypersphere]) -> None:
-        self.categories = value
 
 
 class HypersphereART(SearchART):
@@ -63,15 +75,15 @@ class HypersphereART(SearchART):
     parameters_class = HypersphereARTParameters
     state_class = HypersphereARTState
 
-    def start_input(self, input_vector: Any) -> None:
-        super().start_input(input_vector)
+    def start_input(self, input_vector: Any, label: Optional[int] = None) -> None:
+        super().start_input(input_vector, label)
         s = self._state
         if s.r_bar is None:
             s.r_bar = self._parameters.radial_extent(s.input.size)
 
     @property
     def spheres(self) -> List[Hypersphere]:
-        return copy.deepcopy(self._state.spheres)
+        return copy.deepcopy(self._state.categories)
 
     @property
     def radial_extent(self) -> Optional[float]:
@@ -84,7 +96,7 @@ class HypersphereART(SearchART):
 
     def _reach(self, inputs: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """max(R_j, ||x - m_j||) for every input and sphere, and the radii R_j."""
-        spheres = self._state.spheres
+        spheres = self._state.categories
         centers = np.stack([h.center for h in spheres])
         radii = np.array([h.radius for h in spheres])
         dist = np.linalg.norm(inputs[:, None, :] - centers[None, :, :], axis=2)
@@ -99,8 +111,8 @@ class HypersphereART(SearchART):
         reach, _ = self._reach(inputs)
         return 1.0 - reach / self._state.r_bar
 
-    def _new_category(self, new_id: int, x: np.ndarray, cluster: Optional[int]) -> Hypersphere:
-        return Hypersphere(new_id, x, 0.0, cluster)
+    def _new_category(self, new_id: int, x: np.ndarray) -> Hypersphere:
+        return Hypersphere(new_id, x, 0.0)
 
     def _creation_data(self, record: Hypersphere) -> Dict[str, Any]:
         return {"center": record.center.tolist(), "radius": record.radius}
@@ -117,5 +129,5 @@ class HypersphereART(SearchART):
             "beta": beta,
         }
 
-    def _as_category(self, record: Hypersphere) -> Category:
-        return Category(record.id, np.append(record.center, record.radius), record.cluster)
+    def _weight(self, record: Hypersphere) -> np.ndarray:
+        return np.append(record.center, record.radius)

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from art.algorithms.dual_vigilance_fuzzy_art import DualVigilanceFuzzyART, DualVigilanceFuzzyARTParameters
+from art.algorithms import DualVigilanceFuzzyART, DualVigilanceFuzzyARTParameters
 from gui.algorithms import dual_vigilance as dv
 from gui.algorithms.fuzzy_art import FuzzyARTAdapter
 

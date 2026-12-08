@@ -3,13 +3,7 @@ import math
 import numpy as np
 import pytest
 
-from art.algorithms.gaussian_art import (
-    GaussianART,
-    GaussianARTEventType as T,
-    GaussianCategory,
-    GaussianARTParameters,
-    GaussianARTPhase,
-)
+from art.algorithms import GaussianART, GaussianARTParameters, GaussianCategory, SearchEventType as T, SearchPhase
 from art.core.gaussian import gaussian_choice, gaussian_match, gaussian_update
 from art.execution import ExecutionEngine, ExecutionStatus
 
@@ -96,13 +90,13 @@ class TestTransitions:
             T.CATEGORY_CREATED,
         ]
         assert len(alg.gaussians) == 2
-        assert alg.phase == GaussianARTPhase.FINISHED.value
+        assert alg.phase == SearchPhase.FINISHED.value
 
     def test_prior_favours_larger_category(self):
         a = GaussianART(GaussianARTParameters(rho=0.0, gamma=0.1))
         state = a.get_state()
         # same spread, probe equidistant: only the prior n_j / Σn differs
-        state.gaussians = [
+        state.categories = [
             GaussianCategory(0, [0.3, 0.5], [0.1, 0.1], 3),
             GaussianCategory(1, [0.7, 0.5], [0.1, 0.1], 1),
         ]

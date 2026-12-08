@@ -4,7 +4,7 @@ from typing import Any, Optional
 
 import numpy as np
 
-from art.algorithms.dual_vigilance_gaussian_art import DualVigilanceGaussianART, DualVigilanceGaussianARTParameters
+from art.algorithms import DualVigilanceGaussianART, DualVigilanceGaussianARTParameters
 from gui.algorithms import dual_vigilance as dv
 from gui.algorithms.gaussian_art import GaussianARTAdapter, vigilance_scale
 from gui.models import CategoryShape

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import dataclasses
 from abc import abstractmethod
 from dataclasses import dataclass, field
 from enum import Enum
@@ -8,8 +9,8 @@ from typing import Any, Callable, Dict, List, Mapping, Optional
 
 import numpy as np
 
+from art.algorithms import events as ev
 from art.algorithms.base import BaseART
-from art.algorithms.search_art import events as ev
 from art.core.category import Category
 from art.core.vector import as_vector
 from art.execution.events import Event
@@ -34,6 +35,7 @@ class SearchState:
     input_index: int = -1
     raw_input: Optional[np.ndarray] = None  # the input as given
     input: Optional[np.ndarray] = None  # the encoded input the categories work on
+    label: Optional[int] = None  # the input's class, if it was given one (used by supervised variants)
     categories: List[Any] = field(default_factory=list)  # variant records; a category's id is its position
     choices: Dict[int, float] = field(default_factory=dict)
     rejected: List[int] = field(default_factory=list)
@@ -62,14 +64,18 @@ class SearchART(BaseART):
       search *and* by predict(), so both agree by construction. They see all
       categories at once (Gaussian ART's prior needs Σn) and are only called
       when at least one category exists.
-    * `_new_category(new_id, x, cluster)` → record committed for input x.
+    * `_new_category(new_id, x)` → record committed for input x. Records have
+      `id`, `cluster` and `label` attributes; the search sets the last two.
     * `_creation_data(record)` → CATEGORY_CREATED payload.
     * `_learn(record, x)` → updates the record in place, returns the WEIGHTS_UPDATED payload.
-    * `_as_category(record)` → its `Category` view (see `categories`).
+    * `_weight(record)` → the flat weight vector of its `Category` view (see `categories`).
 
-    Optional: `_acceptance_threshold()` (lowest match that keeps a candidate,
-    default ρ), `_handlers()` (add phases), `_create_unmatched_category()`
-    (what happens when everything was rejected).
+    Extensions (dual vigilance, ARTMAP) are mixins that override:
+    `_vigilance()` (threshold of the match test, default ρ),
+    `_acceptance_threshold()` (lowest match that keeps a candidate, default the vigilance),
+    `_prediction_threshold()` (the same for predict(), default the acceptance threshold),
+    `_handlers()` (add phases) and `_create_unmatched_category()` (what happens
+    when everything was rejected).
     """
 
     parameters_class: type
@@ -99,7 +105,7 @@ class SearchART(BaseART):
         ...
 
     @abstractmethod
-    def _new_category(self, new_id: int, x: np.ndarray, cluster: Optional[int]) -> Any:
+    def _new_category(self, new_id: int, x: np.ndarray) -> Any:
         ...
 
     @abstractmethod
@@ -111,12 +117,22 @@ class SearchART(BaseART):
         ...
 
     @abstractmethod
-    def _as_category(self, record: Any) -> Category:
+    def _weight(self, record: Any) -> np.ndarray:
         ...
 
-    def _acceptance_threshold(self) -> float:
-        """Lowest match value with which a category can still take the input (used by reset and predict)."""
+    # ---------------------------------------------------------- extension hooks
+
+    def _vigilance(self) -> float:
+        """Threshold the match test compares the candidate's match value with."""
         return self._parameters.rho
+
+    def _acceptance_threshold(self) -> float:
+        """Lowest match value with which a candidate is not reset."""
+        return self._vigilance()
+
+    def _prediction_threshold(self) -> float:
+        """Lowest match value with which predict() still assigns an input to a category."""
+        return self._acceptance_threshold()
 
     def _handlers(self) -> Dict[Any, Callable[[], Event]]:
         """Phase → transition. Subclasses may add phases."""
@@ -146,7 +162,7 @@ class SearchART(BaseART):
         self._parameters = params
         self._state = self.state_class()
 
-    def start_input(self, input_vector: Any) -> None:
+    def start_input(self, input_vector: Any, label: Optional[int] = None) -> None:
         self._require_parameters()
         if not self.is_finished():
             raise RuntimeError("Cannot start a new input while another is being processed")
@@ -159,6 +175,7 @@ class SearchART(BaseART):
         s.input_index += 1
         s.raw_input = raw
         s.input = x
+        s.label = None if label is None else int(label)
         s.choices = {}
         s.rejected = []
         s.selected_id = None
@@ -196,20 +213,20 @@ class SearchART(BaseART):
 
     @property
     def categories(self) -> List[Category]:
-        return [self._as_category(c) for c in self._state.categories]
+        return [Category(r.id, self._weight(r), r.cluster, r.label) for r in self._state.categories]
 
     def predict(self, inputs: Any, chunk_size: int = 4096) -> np.ndarray:
         """Category each input would resonate with (-1 = a new one would be created).
 
         The search without learning: the winner is the category with the highest
-        choice value among those whose match reaches the acceptance threshold.
+        choice value among those whose match reaches the prediction threshold.
         """
         return self.classify(inputs, chunk_size)[0]
 
     def classify(self, inputs: Any, chunk_size: int = 4096) -> tuple[np.ndarray, np.ndarray]:
         """predict() plus the winner's match value (NaN where no category accepts the input).
 
-        Variants with a second vigilance compare that match with ρ to tell whether
+        Variants with a second threshold compare that match with ρ to tell whether
         the winner would learn the input itself.
         """
         self._require_parameters()
@@ -220,7 +237,7 @@ class SearchART(BaseART):
             return winners, match
         x = self._encode(x)
         self._check_size(x.shape[1])
-        threshold = self._acceptance_threshold()
+        threshold = self._prediction_threshold()
         for start in range(0, x.shape[0], chunk_size):
             block = x[start : start + chunk_size]
             matches = self._matches(block)
@@ -254,7 +271,7 @@ class SearchART(BaseART):
 
     def _step_selection(self) -> Event:
         s = self._state
-        candidates = [cid for cid in range(len(s.categories)) if cid not in s.rejected]
+        candidates = self._remaining()
         if not candidates:
             return self._create_unmatched_category()
 
@@ -267,20 +284,23 @@ class SearchART(BaseART):
         return ev.category_selected(s.input_index, winner, s.choices[winner])
 
     def _step_vigilance(self) -> Event:
-        s, p = self._state, self._parameters
+        s = self._state
+        rho = self._vigilance()
         s.match_value = self._match(s.selected_id)
-        passed = s.match_value >= p.rho
-        s.phase = SearchPhase.RESONANCE if passed else SearchPhase.REJECTION
-        return ev.vigilance_tested(s.input_index, s.selected_id, s.match_value, p.rho, passed)
+        passed = s.match_value >= rho
+        s.phase = self._phase_after_vigilance() if passed else SearchPhase.REJECTION
+        return ev.vigilance_tested(s.input_index, s.selected_id, s.match_value, rho, passed)
+
+    def _phase_after_vigilance(self) -> Any:
+        """Phase entered when the candidate passes the match test."""
+        return SearchPhase.RESONANCE
 
     def _step_rejection(self) -> Event:
         s = self._state
-        rejected_id = s.selected_id
-        s.rejected.append(rejected_id)
-        remaining = [cid for cid in range(len(s.categories)) if cid not in s.rejected]
-        s.selected_id = None
-        s.phase = SearchPhase.SELECTION
-        return ev.category_rejected(s.input_index, rejected_id, s.match_value, self._acceptance_threshold(), remaining)
+        rejected_id = self._reject_selected()
+        return ev.category_rejected(
+            s.input_index, rejected_id, s.match_value, self._acceptance_threshold(), self._remaining()
+        )
 
     def _step_resonance(self) -> Event:
         s = self._state
@@ -293,20 +313,38 @@ class SearchART(BaseART):
         s.phase = SearchPhase.FINISHED
         return ev.weights_updated(s.input_index, s.selected_id, data)
 
-    def _create_category(self, cluster: Optional[int] = None, **event_data: Any) -> Event:
+    def _create_category(self, cluster: Optional[int] = None, label: Optional[int] = None,
+                         **event_data: Any) -> Event:
         """Commit a new category for the current input and finish the input."""
         s = self._state
         new_id = len(s.categories)
-        record = self._new_category(new_id, s.input, cluster)
+        record = self._new_category(new_id, s.input)
+        record.cluster, record.label = cluster, label
         s.categories.append(record)
         s.selected_id = new_id
         s.phase = SearchPhase.FINISHED
         data = {**self._creation_data(record), **event_data}
         if cluster is not None:
             data["cluster"] = cluster
+        if label is not None:
+            data["label"] = label
         return ev.category_created(s.input_index, new_id, data)
 
     # ------------------------------------------------------------------ helpers
+
+    def _reject_selected(self) -> int:
+        """Switch the candidate off for this input and go back to SELECTION; returns its id."""
+        s = self._state
+        rejected_id = s.selected_id
+        s.rejected.append(rejected_id)
+        s.selected_id = None
+        s.phase = SearchPhase.SELECTION
+        return rejected_id
+
+    def _remaining(self) -> List[int]:
+        """Categories not rejected for the current input."""
+        rejected = self._state.rejected
+        return [cid for cid in range(len(self._state.categories)) if cid not in rejected]
 
     def _match(self, category_id: int) -> float:
         """Match value of the current input against one category."""
@@ -328,3 +366,60 @@ class SearchART(BaseART):
         if self._parameters is None:
             raise RuntimeError("Algorithm not initialized; call initialize(parameters) first")
         return self._parameters
+
+
+# ------------------------------------------------------------------ extensions
+
+
+def extend(base: type, mixin: type, name: str, module: str = "art.algorithms.variants", **defaults: Any) -> type:
+    """Build class `name` = `mixin` on top of the SearchART variant `base`.
+
+    The mixin declares what it adds to the variant:
+
+    * `parameter_fields`: {name: (type, default)}; `dataclasses.MISSING` = the
+      caller must give a default.
+    * `state_fields`: {name: (type, default)} added to the state.
+    * `check_parameters(params)`: validation run after the base class's own.
+
+    `defaults` overrides parameter defaults of the base or sets the mixin's.
+    The parameters and state dataclasses are derived from the base's, so the
+    variant needs no module or package of its own.
+    """
+    base_params = base.parameters_class
+    known = {f.name: f.type for f in dataclasses.fields(base_params)}
+    added = dict(getattr(mixin, "parameter_fields", {}))
+    unknown = set(defaults) - set(known) - set(added)
+    if unknown:
+        raise TypeError(f"{name}: unknown parameters {sorted(unknown)}")
+    fields = []
+    for key, (typ, default) in added.items():
+        value = defaults.get(key, default)
+        if value is dataclasses.MISSING:
+            raise TypeError(f"{name}: parameter {key!r} needs a default")
+        fields.append((key, typ, dataclasses.field(default=value)))
+    fields += [(key, known[key], dataclasses.field(default=value)) for key, value in defaults.items()
+               if key not in added]
+
+    def __post_init__(self) -> None:
+        if hasattr(base_params, "__post_init__"):
+            base_params.__post_init__(self)
+        mixin.check_parameters(self)
+
+    params = dataclasses.make_dataclass(
+        f"{name}Parameters", fields, bases=(base_params,), frozen=True,
+        namespace={"__post_init__": __post_init__},
+    )
+    params.__module__ = module
+    state = base.state_class
+    state_fields = getattr(mixin, "state_fields", {})
+    if state_fields:
+        state = dataclasses.make_dataclass(
+            f"{name}State", [(k, t, dataclasses.field(default=d)) for k, (t, d) in state_fields.items()],
+            bases=(base.state_class,),
+        )
+        state.__module__ = module
+    doc = f"{base.__name__} extended by {mixin.__name__}.\n\n{mixin.__doc__ or ''}"
+    return type(name, (mixin, base), {
+        "parameters_class": params, "state_class": state, "__doc__": doc,
+        "__module__": module, "__qualname__": name,
+    })

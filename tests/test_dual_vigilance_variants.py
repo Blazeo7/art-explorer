@@ -3,15 +3,18 @@
 import numpy as np
 import pytest
 
-from art.algorithms.dual_vigilance import DualVigilancePhase
-from art.algorithms.dual_vigilance_gaussian_art import DualVigilanceGaussianART, DualVigilanceGaussianARTParameters
-from art.algorithms.dual_vigilance_hypersphere_art import (
+from art.algorithms import (
+    DualVigilanceGaussianART,
+    DualVigilanceGaussianARTParameters,
     DualVigilanceHypersphereART,
     DualVigilanceHypersphereARTParameters,
+    DualVigilancePhase,
+    GaussianART,
+    GaussianARTParameters,
+    HypersphereART,
+    HypersphereARTParameters,
+    SearchEventType as T,
 )
-from art.algorithms.gaussian_art import GaussianART, GaussianARTParameters
-from art.algorithms.hypersphere_art import HypersphereART, HypersphereARTParameters
-from art.algorithms.search_art import SearchEventType as T
 from art.execution import ExecutionEngine, ExecutionStatus
 
 # Each case is set up so that, against a single category created at 0.2 in 1-D,

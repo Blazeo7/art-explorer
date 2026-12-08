@@ -1,12 +1,7 @@
 import numpy as np
 import pytest
 
-from art.algorithms.fuzzy_art import (
-    FuzzyART,
-    FuzzyARTEventType as T,
-    FuzzyARTParameters,
-    FuzzyARTPhase,
-)
+from art.algorithms import FuzzyART, FuzzyARTParameters, SearchEventType as T, SearchPhase
 
 
 def run_input(alg, x):
@@ -58,7 +53,7 @@ class TestLifecycle:
 
     def test_initial_state_is_finished(self, alg):
         assert alg.is_finished()
-        assert alg.phase == FuzzyARTPhase.IDLE.value
+        assert alg.phase == SearchPhase.IDLE.value
 
     def test_step_without_input_raises(self, alg):
         with pytest.raises(RuntimeError):

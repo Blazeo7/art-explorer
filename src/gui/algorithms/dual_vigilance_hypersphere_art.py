@@ -4,7 +4,7 @@ from typing import Any, Optional
 
 import numpy as np
 
-from art.algorithms.dual_vigilance_hypersphere_art import (
+from art.algorithms import (
     DualVigilanceHypersphereART,
     DualVigilanceHypersphereARTParameters,
 )

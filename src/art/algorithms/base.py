@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Any, List
+from typing import Any, List, Optional
 
 import numpy as np
 
@@ -17,8 +17,12 @@ class BaseART(ABC):
         """Configure the algorithm and clear any learned state."""
 
     @abstractmethod
-    def start_input(self, input_vector: Any) -> None:
-        """Begin processing a new input pattern."""
+    def start_input(self, input_vector: Any, label: Optional[int] = None) -> None:
+        """Begin processing a new input pattern.
+
+        `label` is the input's class for supervised algorithms (None = unlabeled);
+        unsupervised algorithms ignore it.
+        """
 
     @abstractmethod
     def step(self) -> Event:

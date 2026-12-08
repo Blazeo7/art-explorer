@@ -1,12 +1,14 @@
 import numpy as np
 import pytest
 
-from art.algorithms.dual_vigilance_fuzzy_art import (
+from art.algorithms import (
     DualVigilanceFuzzyART,
     DualVigilanceFuzzyARTParameters,
     DualVigilancePhase,
+    FuzzyART,
+    FuzzyARTParameters,
+    SearchEventType as T,
 )
-from art.algorithms.fuzzy_art import FuzzyART, FuzzyARTEventType as T, FuzzyARTParameters
 from art.execution import ExecutionEngine, ExecutionStatus
 
 

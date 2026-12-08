@@ -4,7 +4,7 @@ from typing import Any, List, Mapping, Optional, Tuple
 
 import numpy as np
 
-from art.algorithms.hypersphere_art import HypersphereART, HypersphereARTParameters
+from art.algorithms import HypersphereART, HypersphereARTParameters
 from art.execution.events import Event
 from gui.algorithms.base import ParameterSpec
 from gui.algorithms.search import SearchARTAdapter, fmt, fmt_vector

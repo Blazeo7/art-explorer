@@ -4,7 +4,7 @@ from typing import Any, List, Mapping, Optional, Tuple
 
 import numpy as np
 
-from art.algorithms.fuzzy_art import FuzzyART, FuzzyARTParameters
+from art.algorithms import FuzzyART, FuzzyARTParameters
 from art.execution.events import Event
 from art.core.scaling import logit
 from gui.algorithms.base import ParameterSpec

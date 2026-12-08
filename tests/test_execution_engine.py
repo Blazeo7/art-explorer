@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from art.algorithms.base import BaseART
-from art.algorithms.fuzzy_art import FuzzyART, FuzzyARTEventType as T, FuzzyARTParameters
+from art.algorithms import FuzzyART, FuzzyARTParameters, SearchEventType as T
 from art.execution import Event, ExecutionEngine, ExecutionStatus
 
 DATASET = [[0.2, 0.8], [0.2, 0.8], [0.0, 0.0]]

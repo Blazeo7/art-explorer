@@ -267,13 +267,38 @@ def _target(p, c):
     p.drawEllipse(QRectF(10.6, 10.6, 2.8, 2.8))
 
 
+def _dots(p, c):
+    _fill(p, c)
+    for x, y, r in ((7, 8, 2.6), (15.5, 6.5, 2.2), (11, 15, 2.8), (18, 15.5, 2.3), (5.5, 17.5, 1.8)):
+        p.drawEllipse(QPointF(x, y), r, r)
+
+
+def _chain(p, c):
+    fill = QColor(c)
+    fill.setAlpha(60)
+    p.setPen(QPen(c, 2))
+    p.setBrush(fill)
+    p.drawEllipse(QRectF(2.5, 7, 10, 10))
+    p.drawEllipse(QRectF(11.5, 7, 10, 10))
+
+
+def _tag(p, c):
+    fill = QColor(c)
+    fill.setAlpha(70)
+    p.setPen(QPen(c, 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+    p.setBrush(fill)
+    _poly(p, (3.5, 4.5), (12, 4.5), (20.5, 13), (12.5, 21), (3.5, 12.5))
+    _fill(p, c)
+    p.drawEllipse(QPointF(8, 9), 1.7, 1.7)
+
+
 _PAINTERS: Dict[str, _Painter] = {
     "play": _play, "pause": _pause, "step_forward": _step_forward, "step_back": _step_back,
     "to_end": _to_end, "to_start": _to_start, "pointer": _pointer, "add": _add, "remove": _remove,
     "folder": _folder, "sparkle": _sparkle, "trash": _trash, "regions": _regions, "fit": _fit,
     "help": _help, "restore": _restore, "expand": _expand, "collapse": _collapse, "close": _close,
     "unbounded": _unbounded, "box": _box, "circle": _circle, "gaussian": _gaussian, "sun": _sun,
-    "moon": _moon, "bolt": _bolt, "target": _target,
+    "moon": _moon, "bolt": _bolt, "target": _target, "dots": _dots, "chain": _chain, "tag": _tag,
 }
 
 

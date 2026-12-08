@@ -20,6 +20,7 @@ from gui.models import Dataset, ExecutionView
 from gui.panels.base_panel import BasePanel
 from gui.inspection import summarize_category, summarize_point
 from gui.visualization.dataset_plot import ADD, INSPECT, REMOVE, DatasetPlot
+from gui.widgets.class_picker import ClassPicker
 from gui.widgets.execution_bar import ExecutionBar, tool_button
 from gui.widgets.icons import set_icon
 from gui.widgets.inspector_card import InspectorCard
@@ -28,6 +29,7 @@ _MODE_HINTS = {
     INSPECT: "Click a point or category to inspect it  ·  right-drag from a category to probe its choice "
              "and match",
     ADD: "Click anywhere to add a point; it is presented after the existing ones",
+    "add_class": "Click anywhere to add a point of the chosen class (? = a test point without a class)",
     REMOVE: "Click a point to remove it; the network re-learns without it",
 }
 
@@ -73,6 +75,7 @@ class DatasetPanel(BasePanel):
     creation_requested = pyqtSignal(int)
     decide_now_requested = pyqtSignal(int)
     probe_requested = pyqtSignal(int, object)  # category id, input point
+    add_label_changed = pyqtSignal(object)  # class of added points, or None
 
     def __init__(self, parent=None) -> None:
         super().__init__("", parent)
@@ -81,7 +84,7 @@ class DatasetPanel(BasePanel):
         tools = QHBoxLayout()
         tools.setSpacing(4)
         self.load_btn = _text_button("folder", "Load", "load", "Load a dataset from CSV / TXT / NPY (Ctrl+O)")
-        self.generate_btn = _text_button("sparkle", "Generate", "generate", "Generate random clusters (Ctrl+G)")
+        self.generate_btn = _text_button("sparkle", "Generate", "generate", "Generate a dataset with classes: blobs, moons, rings or a checkerboard (Ctrl+G)")
         self.clear_btn = _text_button("trash", "Clear", "neutral", "Start from an empty canvas")
         for button in (self.load_btn, self.generate_btn, self.clear_btn):
             tools.addWidget(button)
@@ -142,6 +145,9 @@ class DatasetPanel(BasePanel):
         # Essentials of the inspected point or category, floating in the plot's top-right corner.
         self.card = InspectorCard(self.plot)
         self.card.hide()
+        # Class of the points the add tool creates, floating in the top-left corner (supervised algorithms).
+        self.class_picker = ClassPicker(self.plot)
+        self.class_picker.hide()
         self.plot.installEventFilter(self)
 
         timeline = QHBoxLayout()
@@ -179,6 +185,7 @@ class DatasetPanel(BasePanel):
         self.card.creation_requested.connect(self.creation_requested)
         self.card.decide_now_requested.connect(self.decide_now_requested)
         self.plot.probe_moved.connect(self.probe_requested)
+        self.class_picker.label_chosen.connect(self.add_label_changed)
         self._on_expand_toggled(False)
         self.x_spin.valueChanged.connect(self._axes_changed)
         self.y_spin.valueChanged.connect(self._axes_changed)
@@ -196,7 +203,7 @@ class DatasetPanel(BasePanel):
             return
         button.setChecked(True)
         self.plot.set_mode(mode)
-        self.hint.setText(_MODE_HINTS[mode])
+        self._update_class_picker()
 
     @property
     def expanded(self) -> bool:
@@ -260,6 +267,7 @@ class DatasetPanel(BasePanel):
         self.plot.update_view(view)
         self._summary_view = view
         self._update_card()
+        self._update_class_picker()
 
         self.timeline.blockSignals(True)
         self.timeline.setRange(0, view.latest_step)
@@ -305,6 +313,23 @@ class DatasetPanel(BasePanel):
             self._place_card()
             self.card.raise_()
 
+    def _update_class_picker(self) -> None:
+        view = getattr(self, "_summary_view", None)
+        adding = self.mode_buttons[ADD].isChecked()
+        show = adding and view is not None and view.supervised
+        if show:
+            self.class_picker.set_classes(view.dataset.classes, view.add_label)
+            self._place_class_picker()
+            self.class_picker.raise_()
+        self.class_picker.setVisible(show)
+        mode = next(m for m, b in self.mode_buttons.items() if b.isChecked())
+        self.hint.setText(_MODE_HINTS["add_class" if show else mode])
+
+    def _place_class_picker(self) -> None:
+        self.class_picker.adjustSize()
+        left = int(self.plot.getPlotItem().getAxis("left").width())
+        self.class_picker.move(left + 10, 10)
+
     def _deselect(self) -> None:
         self.sample_selected.emit(None)
         self.category_selected.emit(None)
@@ -315,8 +340,11 @@ class DatasetPanel(BasePanel):
         self.card.move(self.plot.width() - self.card.width() - margin, margin)
 
     def eventFilter(self, obj, event) -> bool:
-        if obj is self.plot and event.type() == QEvent.Type.Resize and self.card.isVisible():
-            self._place_card()
+        if obj is self.plot and event.type() == QEvent.Type.Resize:
+            if self.card.isVisible():
+                self._place_card()
+            if self.class_picker.isVisible():
+                self._place_class_picker()
         return super().eventFilter(obj, event)
 
     def _axes_changed(self) -> None:

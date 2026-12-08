@@ -142,7 +142,7 @@ class MainWindow(QMainWindow):
         pp, np_, dp, lp = self.parameter_panel, self.network_panel, self.dataset_panel, self.log_panel
 
         pp.algorithm_selected.connect(c.set_algorithm)
-        pp.dual_vigilance_toggled.connect(c.set_dual_vigilance)
+        pp.mode_selected.connect(c.set_mode)
         pp.parameters_changed.connect(c.set_parameters)
         pp.help_requested.connect(self._show_help)
 
@@ -151,6 +151,7 @@ class MainWindow(QMainWindow):
         dp.dataset_loaded.connect(c.set_dataset)
         dp.clear_requested.connect(c.clear_dataset)
         dp.add_requested.connect(lambda x, y: c.add_point((x, y)))
+        dp.add_label_changed.connect(c.set_add_label)
         dp.remove_requested.connect(c.remove_point)
         dp.sample_selected.connect(c.select_sample)
         dp.category_selected.connect(c.select_category)

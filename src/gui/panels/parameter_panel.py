@@ -25,13 +25,6 @@ from gui.widgets.execution_bar import tool_button
 
 _LOG_TICKS_PER_DECADE = 100
 
-DUAL_VIGILANCE_TIP = (
-    "<b>Dual vigilance</b><br>Adds a lower vigilance ρ<sub>lb</sub>. A point that is too far for a category "
-    "(match &lt; ρ<sub>ub</sub>) but still close (match ≥ ρ<sub>lb</sub>) starts a new category in the same "
-    "<i>cluster</i>, so clusters (A, B, …) can take any shape."
-)
-
-
 def _tip(spec: ParameterSpec) -> str:
     title = f"<b>{spec.label}</b>" + (f" &nbsp;{spec.symbol}" if spec.symbol else "")
     return f"{title}<br>{spec.hint}" if spec.hint else title
@@ -208,10 +201,10 @@ class ParameterForm(QWidget):
 
 
 class ParameterPanel(BasePanel):
-    """Algorithm tabs, the dual vigilance switch and the parameters. Changes apply immediately."""
+    """Family tabs, the mode selector (ART | Dual | ARTMAP) and the parameters. Changes apply immediately."""
 
     algorithm_selected = pyqtSignal(str)
-    dual_vigilance_toggled = pyqtSignal(bool)
+    mode_selected = pyqtSignal(str)
     parameters_changed = pyqtSignal(dict)
     help_requested = pyqtSignal()
 
@@ -226,9 +219,9 @@ class ParameterPanel(BasePanel):
         self.add_header_widget(self.help_btn)
 
         families: Dict[str, AlgorithmAdapter] = {}  # family → its plain variant (it describes the tab)
-        for adapter in sorted(self._algorithms, key=lambda a: a.dual):
-            families.setdefault(adapter.family, adapter)
-        families = {a.family: families[a.family] for a in self._algorithms if a.family in families}
+        for adapter in self._algorithms:
+            if adapter.mode == "art" or adapter.family not in families:
+                families[adapter.family] = adapter
         segments = [
             (family, family.removesuffix(" ART"), adapter.icon or None, f"<b>{family}</b><br>{adapter.summary}")
             for family, adapter in families.items()
@@ -236,18 +229,13 @@ class ParameterPanel(BasePanel):
         self.tabs = SegmentedControl(segments)
         self.body.addWidget(self.tabs)
 
-        dual_row = QFrame()
-        dual_row.setObjectName("OptionRow")
-        dual_row.setToolTip(DUAL_VIGILANCE_TIP)
-        row = QHBoxLayout(dual_row)
-        row.setContentsMargins(10, 6, 10, 6)
-        title = QLabel("Dual vigilance")
-        title.setObjectName("ParamName")
-        row.addWidget(title, 1)
-        self.dual_switch = ToggleSwitch()
-        self.dual_switch.setToolTip(DUAL_VIGILANCE_TIP)
-        row.addWidget(self.dual_switch)
-        self.body.addWidget(dual_row)
+        modes = {}
+        for adapter in self._algorithms:
+            spec = adapter.mode_spec
+            if spec is not None:
+                modes.setdefault(adapter.mode, (adapter.mode, spec.label, spec.icon or None, spec.tooltip))
+        self.modes = SegmentedControl(list(modes.values()))
+        self.body.addWidget(self.modes)
         self.body.addSpacing(2)
 
         self.form = ParameterForm()
@@ -266,7 +254,7 @@ class ParameterPanel(BasePanel):
         self.body.addWidget(scroll, 1)
 
         self.tabs.changed.connect(self._on_family)
-        self.dual_switch.toggled.connect(self.dual_vigilance_toggled)
+        self.modes.changed.connect(self.mode_selected)
         self.form.values_changed.connect(self.parameters_changed)
         self.defaults_btn.clicked.connect(self._restore_defaults)
         self.help_btn.clicked.connect(self.help_requested)
@@ -276,22 +264,19 @@ class ParameterPanel(BasePanel):
         if adapter is not self._adapter:
             self._adapter = adapter
             self.tabs.set_current(adapter.family)
-            self.dual_switch.blockSignals(True)
-            self.dual_switch.setChecked(adapter.dual)
-            self.dual_switch.blockSignals(False)
-            self.dual_switch.setEnabled(self._partner(adapter, not adapter.dual) is not None)
+            self.modes.set_current(adapter.mode)
+            available = {a.mode for a in self._algorithms if a.family == adapter.family}
+            for mode, button in self.modes.buttons.items():
+                button.setEnabled(mode in available)
         self.form.set_adapter(adapter, view.unbounded)
         shown = {k: v for k, v in view.parameter_values.items() if k in self.form.values()}
         if self.form.values() != shown:
             self.form.set_values(shown)
 
-    def _partner(self, adapter: AlgorithmAdapter, dual: bool) -> Optional[AlgorithmAdapter]:
-        return next((a for a in self._algorithms if a.family == adapter.family and a.dual == dual), None)
-
     def _on_family(self, family: str) -> None:
-        dual = self._adapter.dual if self._adapter is not None else False
+        mode = self._adapter.mode if self._adapter is not None else "art"
         candidates = [a for a in self._algorithms if a.family == family]
-        target = next((a for a in candidates if a.dual == dual), candidates[0])
+        target = next((a for a in candidates if a.mode == mode), candidates[0])
         self.algorithm_selected.emit(target.key)
 
     def _restore_defaults(self) -> None:

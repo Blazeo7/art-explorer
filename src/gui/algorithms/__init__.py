@@ -1,40 +1,34 @@
-"""Registry of the ART algorithms the GUI offers.
+"""The ART algorithms the GUI offers, built from catalog.yaml.
 
-To add an algorithm (e.g. Fuzzy ARTMAP), implement it as a `BaseART` in
-`art.algorithms`, write an `AlgorithmAdapter` for it here (variants using the
-choice / vigilance / reset search can extend `SearchARTAdapter`) and append an
-instance to `ALGORITHMS`. It then appears in the algorithm selector.
+To offer another family, implement it in `art.algorithms` (usually on
+`SearchART`), write its adapter (geometry and formulas, on
+`SearchARTAdapter`), register the adapter in `catalog.FAMILY_ADAPTERS` and
+describe the family in catalog.yaml. Its modes (dual vigilance, ARTMAP) come
+from the mode mixins in `modes.py`.
 """
 
 from gui.algorithms.base import AlgorithmAdapter, ParameterSpec, PhaseSpec, StoryLine
-from gui.algorithms.dual_vigilance_fuzzy_art import DualVigilanceFuzzyARTAdapter
-from gui.algorithms.dual_vigilance_gaussian_art import DualVigilanceGaussianARTAdapter
-from gui.algorithms.dual_vigilance_hypersphere_art import DualVigilanceHypersphereARTAdapter
-from gui.algorithms.fuzzy_art import FuzzyARTAdapter
-from gui.algorithms.gaussian_art import GaussianARTAdapter
-from gui.algorithms.hypersphere_art import HypersphereARTAdapter
+from gui.algorithms.catalog import ModeSpec, load_catalog
+from gui.algorithms.fuzzy import FuzzyARTAdapter
+from gui.algorithms.gaussian import GaussianARTAdapter
+from gui.algorithms.hypersphere import HypersphereARTAdapter
+from gui.algorithms.modes import ARTMAPAdapterMixin, DualVigilanceAdapterMixin
 from gui.algorithms.search import SearchARTAdapter
 
-ALGORITHMS: tuple[AlgorithmAdapter, ...] = (
-    FuzzyARTAdapter(),
-    DualVigilanceFuzzyARTAdapter(),
-    HypersphereARTAdapter(),
-    DualVigilanceHypersphereARTAdapter(),
-    GaussianARTAdapter(),
-    DualVigilanceGaussianARTAdapter(),
-)
+ALGORITHMS: tuple[AlgorithmAdapter, ...] = load_catalog()
 
 __all__ = [
     "ALGORITHMS",
+    "ARTMAPAdapterMixin",
     "AlgorithmAdapter",
-    "DualVigilanceFuzzyARTAdapter",
-    "DualVigilanceGaussianARTAdapter",
-    "DualVigilanceHypersphereARTAdapter",
+    "DualVigilanceAdapterMixin",
     "FuzzyARTAdapter",
     "GaussianARTAdapter",
     "HypersphereARTAdapter",
+    "ModeSpec",
     "ParameterSpec",
     "PhaseSpec",
     "SearchARTAdapter",
     "StoryLine",
+    "load_catalog",
 ]

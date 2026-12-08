@@ -8,7 +8,7 @@ from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QBrush, QColor, QPainterPath, QPen
 from PyQt6.QtWidgets import QGraphicsPathItem, QGraphicsRectItem
 
-from gui.models import CategoryShape, CategoryView, Dataset, ExecutionView, Probe
+from gui.models import CategoryShape, CategoryView, Dataset, ExecutionView, Probe, class_name
 from gui.visualization.palette import category_color, qcolor, theme
 
 INSPECT, ADD, REMOVE = "inspect", "add", "remove"
@@ -357,7 +357,13 @@ class DatasetPlot(pg.PlotWidget):
         self._draw_probe_arrow(QColor(color))
         view = self._view
         name_color = category_color(view.color_index(probe.category_id)).name()
-        if probe.verdict == "learn":
+        if view.supervised:
+            rho = "ρ̄"
+            if probe.verdict == "learn":
+                test, verdict = f"≥ {rho} {probe.vigilance:.3f}", f"a {class_name(probe.label)} point here joins it"
+            else:
+                test, verdict = f"&lt; {rho} {probe.vigilance:.3f}", "too far: rejected"
+        elif probe.verdict == "learn":
             test, verdict = f"≥ ρ {probe.vigilance:.3f}", "learns the point"
         elif probe.verdict == "join":
             test, verdict = f"≥ ρ<sub>lb</sub> {probe.lower_vigilance:.3f}", "new category in its cluster"
@@ -460,8 +466,13 @@ class DatasetPlot(pg.PlotWidget):
                 ids[index] = cid
         un = np.flatnonzero(ids < 0)
         pr = np.flatnonzero(ids >= 0)
-        self._unprocessed.setData(x=xs[un], y=ys[un])
-        self._processed.setData(x=xs[pr], y=ys[pr], brush=[self._brush(view.color_index(int(c))) for c in ids[pr]])
+        self._draw_unprocessed(view, un, xs, ys)
+        brushes = [self._brush(view.color_index(int(c))) for c in ids[pr]]
+        if view.supervised:  # test points (no class of their own) show their predicted class as a diamond
+            symbols = ["d" if ds.labels[i] < 0 else "o" for i in pr]
+            self._processed.setData(x=xs[pr], y=ys[pr], brush=brushes, symbol=symbols)
+        else:
+            self._processed.setData(x=xs[pr], y=ys[pr], brush=brushes, symbol="o")
 
         self._ring(self._current, view.current_input, xs, ys)
         self._ring(self._selected, view.selected_sample, xs, ys)
@@ -474,6 +485,30 @@ class DatasetPlot(pg.PlotWidget):
         self._draw_shapes(view)
         self._draw_reaches(view)
         self._draw_centers(view)
+
+    def _draw_unprocessed(self, view: ExecutionView, indices: np.ndarray, xs: np.ndarray, ys: np.ndarray) -> None:
+        """Points not presented yet: grey, or (supervised) a hollow ring in the colour of their class."""
+        t = theme()
+        labels = self._dataset.labels[indices]
+        if not view.supervised or not np.any(labels >= 0):
+            self._unprocessed.setData(x=xs[indices], y=ys[indices], pen=pg.mkPen(t.unprocessed, width=1.2),
+                                      brush=pg.mkBrush(qcolor(t.unprocessed_fill)), symbol="o")
+            return
+        grey_pen, grey_brush = pg.mkPen(t.unprocessed, width=1.2), pg.mkBrush(qcolor(t.unprocessed_fill))
+        pens, brushes, symbols = [], [], []
+        for label in labels:
+            if label < 0:
+                pens.append(grey_pen)
+                brushes.append(grey_brush)
+                symbols.append("d")
+            else:
+                color = category_color(int(label))
+                fill = QColor(color)
+                fill.setAlpha(t.ring_fill_alpha)
+                pens.append(pg.mkPen(color, width=1.8))
+                brushes.append(pg.mkBrush(fill))
+                symbols.append("o")
+        self._unprocessed.setData(x=xs[indices], y=ys[indices], pen=pens, brush=brushes, symbol=symbols)
 
     def _draw_centers(self, view: ExecutionView) -> None:
         ax, ay = self._axes()

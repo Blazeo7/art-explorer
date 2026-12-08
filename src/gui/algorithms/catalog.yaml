@@ -1,0 +1,370 @@
+# What the GUI offers: every algorithm family in every mode, with the texts and
+# parameter editors shown for it. catalog.py turns each (family, mode) pair into
+# an adapter: the family's adapter class (geometry, formulas) with the mode's
+# mixin (dual vigilance or ARTMAP wording) on top.
+#
+# Parameter editors take the ParameterSpec fields (gui/algorithms/base.py):
+# label, symbol, hint, kind (float | bool), default, minimum, maximum, step,
+# decimals, slider, log, special_text (shown at the minimum, which then means
+# "None"), unbounded_only.
+#
+# Mode texts are templates. {name} {base} {key} {noun} {nouns} {Nouns}
+# {a_noun} are filled in per family; {citation} and {note} come from the
+# family's entry for the mode.
+
+modes:
+  art:
+    label: ART
+    icon: dots
+    tooltip: >-
+      <b>Unsupervised</b><br>Groups points into categories without being told any answer.
+
+  dual_vigilance:
+    label: Dual
+    icon: chain
+    tooltip: >-
+      <b>Dual vigilance</b><br>Adds a lower vigilance ρ<sub>lb</sub>. A point that is too far for a category
+      (match &lt; ρ<sub>ub</sub>) but still close (match ≥ ρ<sub>lb</sub>) starts a new category in the same
+      <i>cluster</i>, so clusters (A, B, …) can take any shape.
+    key: dual_vigilance_{key}
+    name: Dual Vigilance {name}
+    summary: >-
+      {base} with two vigilances. Small {nouns} are chained into clusters (A, B, …), so a cluster can take
+      any shape.
+    parameters:
+      rho:
+        label: Upper vigilance
+        symbol: ρ<sub>ub</sub>
+        hint: How similar a point must be for {a_noun} to learn it. Higher → more, smaller {nouns}.
+      rho_lb:
+        like: rho
+        label: Lower vigilance
+        symbol: ρ<sub>lb</sub>
+        hint: >-
+          How similar a point must be to join the {noun}'s cluster as a new {noun}. Lower → fewer, bigger
+          clusters. Never above ρ_ub.
+    explanation: |
+      <h3>{name} in a nutshell</h3>
+      <p>{name} ({citation}) is <b>{base} with two vigilance thresholds</b>. Categories are still
+      <b>{nouns}</b>, but every {noun} belongs to a <b>cluster</b> (A, B, C, …). A cluster can be made of many
+      {nouns}, so it can follow curved or stretched shapes that a single {noun} could never cover. {Nouns}
+      and points are coloured by their cluster.</p>
+      <p>For every new point the network does the following:</p>
+      <ol>
+      <li><b>Compare</b> and <b>Pick best</b>: exactly as in {base}, the {noun} with the highest choice value T
+      becomes the candidate.</li>
+      <li><b>Match test</b> with two thresholds, the upper <b>ρ_ub</b> and the lower <b>ρ_lb</b>:
+        <ul>
+        <li>match ≥ ρ_ub: <b>resonance</b>. The candidate {noun} learns the point, as in {base}.</li>
+        <li>ρ_lb ≤ match &lt; ρ_ub: the point is too far for the {noun} itself but close to its cluster. A
+        <b>new {noun}</b> is created at the point and <b>joins the candidate's cluster</b>.</li>
+        <li>match &lt; ρ_lb: the candidate is <b>rejected</b> and the next best {noun} is tried.</li>
+        </ul></li>
+      <li>If every {noun} is rejected, a new {noun} is created that <b>starts a new cluster</b>.</li>
+      </ol>
+      <p>With ρ_lb = ρ_ub the algorithm is plain {base} (every {noun} is its own cluster).</p>
+      {note}
+      <p>Tip: click any point and use <i>Replay decision</i> to see step by step why it ended up in its cluster.</p>
+
+  artmap:
+    label: ARTMAP
+    icon: tag
+    tooltip: >-
+      <b>ARTMAP (supervised)</b><br>Learns from points with a known <i>class</i>. Every category maps to one
+      class; when the best category has the wrong class, <i>match tracking</i> raises the vigilance and the
+      search goes on.
+    key: "{key}map"
+    name: "{name}MAP"
+    summary: >-
+      Supervised {base}. Each {noun} is linked to a class; a wrong class raises the vigilance (match tracking)
+      until a closer {noun} wins or a new one is made.
+    parameters:
+      rho:
+        label: Baseline vigilance
+        symbol: ρ̄
+        hint: >-
+          Vigilance each point starts with. Low → few big {nouns}, split only where classes collide; high →
+          many small ones.
+      epsilon:
+        label: Match tracking step
+        symbol: ε
+        hint: >-
+          How far above the wrong category's match the vigilance is raised. Small values keep {nouns} as big
+          as possible.
+        default: 0.001
+        minimum: 0.0
+        maximum: 0.1
+        step: 0.001
+        decimals: 3
+    explanation: |
+      <h3>{name} in a nutshell</h3>
+      <p>{name} is <b>supervised</b>: it learns from points that come with the right answer, their
+      <b>class</b>. It is {base} plus a <b>map field</b> that links every category ({noun}) to one class.
+      {Nouns}, points and regions are coloured by class; a hollow ring marks a point that has not been
+      presented yet, in the colour of its true class.</p>
+      <p>For every point with a class the network does the following:</p>
+      <ol>
+      <li><b>Compare</b>, <b>Pick best</b> and <b>Match test</b>: as in {base}. The vigilance starts at the
+      <b>baseline ρ̄</b>.</li>
+      <li><b>Class check</b>: the candidate's class is compared with the point's class.
+        <ul>
+        <li>Same class: <b>resonance</b>. The {noun} learns the point.</li>
+        <li>Different class: <b>match tracking</b>. The vigilance is raised just above the candidate's match
+        (ρ = M + ε), the candidate is rejected and the search goes on. Only {a_noun} that fits the point
+        <i>more closely</i> can still win.</li>
+        </ul></li>
+      <li>If every {noun} is rejected, a <b>new {noun}</b> is created at the point and takes its class.</li>
+      </ol>
+      <p>A point <b>without a class</b> (add it with the <i>?</i> class) is a test point. It is not learned;
+      it gets the class of the {noun} with the highest choice value. With <i>Regions</i> on, the plot shows
+      the class ARTMAP predicts everywhere. Faded areas are where a point would fail the baseline match test.</p>
+      {note}
+      <p>Tip: click any point and use <i>Replay decision</i> to watch the class check and match tracking.</p>
+
+families:
+  fuzzy_art:
+    name: Fuzzy ART
+    icon: box
+    noun: box
+    adapter: FuzzyARTAdapter
+    classes:
+      art: FuzzyART
+      dual_vigilance: DualVigilanceFuzzyART
+      artmap: FuzzyARTMAP
+    summary: Unsupervised clustering. Each category is a box that grows to cover the points it accepts.
+    parameters:
+      rho:
+        label: Vigilance
+        symbol: ρ
+        hint: How similar a point must be to join a category. Higher → more, smaller boxes.
+        default: 0.75
+      beta:
+        label: Learning rate
+        symbol: β
+        hint: How far a box moves toward each point it accepts. 1 = instantly.
+        default: 1.0
+        minimum: 0.01
+      alpha:
+        label: Choice parameter
+        symbol: α
+        hint: Small tie-breaker. Smaller values prefer categories that already fit tightly.
+        default: 0.001
+        minimum: 0.0001
+        maximum: 1000.0
+        step: 0.001
+        decimals: 4
+        log: true
+      complement_coding:
+        label: Complement coding
+        hint: Present each point as (x, 1 − x), so every category becomes a box.
+        kind: bool
+        default: true
+      sigmoid_center:
+        label: Sigmoid centre
+        symbol: c
+        hint: Unbounded mode. Each coordinate is squashed into (0, 1) by σ((x − c) / s). c maps to 0.5.
+        default: 0.5
+        minimum: -1000000.0
+        maximum: 1000000.0
+        step: 0.1
+        decimals: 3
+        slider: false
+        unbounded_only: true
+      sigmoid_scale:
+        label: Sigmoid scale
+        symbol: s
+        hint: >-
+          Unbounded mode. How far from c values still spread out. Points much further than a few s from c
+          get squashed together.
+        default: 0.25
+        minimum: 0.001
+        maximum: 1000000.0
+        step: 0.05
+        decimals: 3
+        slider: false
+        unbounded_only: true
+    explanation: |
+      <h3>Fuzzy ART in a nutshell</h3>
+      <p>Fuzzy ART (Adaptive Resonance Theory) groups points into <b>categories</b> without being told
+      the answers. It sees the points one at a time and learns continuously, yet it does not forget what
+      it learned before. That is the <i>stability–plasticity</i> balance ART is known for.</p>
+      <p>With <b>complement coding</b> each category is a <b>box</b> in the plane. For every new point the
+      network does the following:</p>
+      <ol>
+      <li><b>Compare</b>: every category computes a <i>choice value</i> T, i.e. how well it fits the point.
+      Small, tight boxes that already contain the point score highest.</li>
+      <li><b>Pick best</b>: the category with the largest T becomes the candidate.</li>
+      <li><b>Match test</b>: the candidate is accepted only if the point is similar enough, meaning its
+      <i>match value</i> must reach the <b>vigilance ρ</b>. Put simply, the box must not grow too big.</li>
+      <li><b>Reject</b>: if it fails, the candidate is switched off for this point and the next best category
+      is tried.</li>
+      <li><b>Resonance &amp; Learn</b>: if it passes, the category learns. Its box grows just enough to include
+      the point. If <i>no</i> category passes, a <b>new category</b> is created around the point.</li>
+      </ol>
+      <p><b>Vigilance ρ</b> is the most important knob. Low vigilance gives few, broad categories; high
+      vigilance gives many, specific ones.</p>
+      <p><b>Unbounded mode:</b> Fuzzy ART needs values in [0, 1]. When the plot is unbounded, every coordinate
+      is first squashed by a <i>sigmoid</i> σ((x − c)/s), an S-shaped curve that maps all numbers into (0, 1).
+      Close to the centre c distances are kept; far away they are compressed, so the boxes, drawn back in the
+      original coordinates, become wider the further they are from c.</p>
+      <p>Tip: click any point and use <i>Replay decision</i> to see step by step why it ended up in its category.</p>
+    modes:
+      dual_vigilance:
+        defaults: {rho: 0.9, rho_lb: 0.8}
+        citation: Brito da Silva, Elnabarawy &amp; Wunsch, 2019
+      artmap:
+        defaults: {rho: 0.0}
+        note: >-
+          <p>This is the classic Fuzzy ARTMAP setting (Carpenter et al., 1992) with ρ̄ = 0: boxes grow freely and
+          are split only where two classes meet.</p>
+
+  hypersphere_art:
+    name: Hypersphere ART
+    icon: circle
+    noun: circle
+    adapter: HypersphereARTAdapter
+    classes:
+      art: HypersphereART
+      dual_vigilance: DualVigilanceHypersphereART
+      artmap: HypersphereARTMAP
+    summary: Unsupervised clustering. Each category is a circle (hypersphere) that grows to cover its points.
+    parameters:
+      rho:
+        label: Vigilance
+        symbol: ρ
+        hint: How similar a point must be to join a category. Higher → more, smaller circles.
+        default: 0.75
+      beta:
+        label: Learning rate
+        symbol: β
+        hint: How far a circle moves and grows toward each point it accepts. 1 = instantly.
+        default: 1.0
+        minimum: 0.01
+      alpha:
+        label: Choice parameter
+        symbol: α
+        hint: Small tie-breaker. Smaller values prefer categories that already fit tightly.
+        default: 0.001
+        minimum: 0.0001
+        maximum: 1000.0
+        step: 0.001
+        decimals: 4
+        log: true
+      r_bar:
+        label: Radial extent
+        symbol: R̄
+        hint: >-
+          Size of the whole input space. A circle may grow to radius (1 − ρ)·R̄. Auto = half the diagonal of
+          the unit square; set it yourself for unbounded data.
+        default: 0.0
+        maximum: 10.0
+        step: 0.05
+        decimals: 3
+        slider: false
+        special_text: auto
+    explanation: |
+      <h3>Hypersphere ART in a nutshell</h3>
+      <p>Hypersphere ART (Anagnostopoulos &amp; Georgiopoulos, 2000) is an Adaptive Resonance Theory network
+      that groups points into <b>categories</b> without being told the answers. It learns from one point at a
+      time and keeps what it learned before.</p>
+      <p>Each category is a <b>circle</b> (a <i>hypersphere</i> in more dimensions) with a centre and a radius.
+      The whole input space has a fixed size, the <b>radial extent R̄</b>. For every new point the network
+      does the following:</p>
+      <ol>
+      <li><b>Compare</b>: every category computes a <i>choice value</i> T. Circles that already contain the
+      point, or are close to it, score highest.</li>
+      <li><b>Pick best</b>: the category with the largest T becomes the candidate.</li>
+      <li><b>Match test</b>: the candidate is accepted only if, after including the point, its circle would
+      still be small enough. The <i>match value</i> 1 − max(R, distance)/R̄ must reach the
+      <b>vigilance ρ</b>, so no circle can grow beyond radius (1 − ρ)·R̄.</li>
+      <li><b>Reject</b>: if it fails, the candidate is switched off for this point and the next best category
+      is tried.</li>
+      <li><b>Resonance &amp; Learn</b>: if it passes, the circle shifts and grows just enough to include the point.
+      If <i>no</i> category passes, a <b>new category</b> is created: a circle of radius 0 at the point.</li>
+      </ol>
+      <p>Compared with Fuzzy ART's boxes, circles do not depend on the orientation of the axes and need no
+      complement coding.</p>
+      <p>Tip: click any point and use <i>Replay decision</i> to see step by step why it ended up in its category.</p>
+    modes:
+      dual_vigilance:
+        defaults: {rho: 0.9, rho_lb: 0.8}
+        citation: the dual vigilance scheme of Brito da Silva, Elnabarawy &amp; Wunsch, 2019
+        note: >-
+          <p>The match value is 1 − max(R, distance)/R̄, so a point passes ρ_lb if it lies within
+          (1 − ρ_lb)·R̄ of the candidate's centre: the <b>dotted circle</b> drawn around each circle. No single
+          circle grows beyond radius (1 − ρ_ub)·R̄; larger shapes are built from several circles of one
+          cluster.</p>
+      artmap:
+        defaults: {rho: 0.0}
+        note: >-
+          <p>The match value 1 − max(R, distance)/R̄ drops below 0 far from a circle, so even with ρ̄ = 0 a
+          circle never reaches further than R̄ from its centre.</p>
+
+  gaussian_art:
+    name: Gaussian ART
+    icon: gaussian
+    noun: ellipse
+    adapter: GaussianARTAdapter
+    classes:
+      art: GaussianART
+      dual_vigilance: DualVigilanceGaussianART
+      artmap: GaussianARTMAP
+    summary: >-
+      Unsupervised clustering. Each category is a Gaussian (a mean and a spread); the ellipse shows where it
+      still accepts points.
+    parameters:
+      rho:
+        label: Vigilance
+        symbol: ρ
+        hint: >-
+          Minimum likelihood a point needs to join a category. Higher → more, smaller ellipses. Typical values
+          are small (0.001–0.1).
+        default: 0.01
+        step: 0.005
+        decimals: 3
+      gamma:
+        label: Initial spread
+        symbol: γ
+        hint: Standard deviation of a brand-new category. Larger → new categories start broad.
+        default: 0.1
+        minimum: 0.005
+        maximum: 0.5
+        step: 0.005
+        decimals: 3
+    explanation: |
+      <h3>Gaussian ART in a nutshell</h3>
+      <p>Gaussian ART (Williamson, 1996) is an Adaptive Resonance Theory network in which every category is
+      a <b>Gaussian</b> (a bell curve): it has a <b>mean</b> (its centre), a <b>spread</b> σ in each direction
+      and a count of how many points it has learned. It learns from one point at a time and keeps what it
+      learned before.</p>
+      <p>For every new point the network does the following:</p>
+      <ol>
+      <li><b>Compare</b>: every category computes a <i>choice value</i> T: how <i>probable</i> the point is
+      under that Gaussian, weighted by how many points the category already has (a Bayesian score,
+      log p(x|j) + log P(j)). Values are logarithms, so they are usually negative; higher is better.</li>
+      <li><b>Pick best</b>: the most probable category becomes the candidate.</li>
+      <li><b>Match test</b>: the point must lie close enough to the candidate's mean, measured in standard
+      deviations: the <i>match value</i> exp(−½·distance²) must reach the <b>vigilance ρ</b>. The
+      <b>ellipse</b> drawn for each category is exactly the area where this test passes.</li>
+      <li><b>Reject</b>: if it fails, the candidate is switched off for this point and the next best category
+      is tried.</li>
+      <li><b>Resonance &amp; Learn</b>: if it passes, the category updates its running mean and spread to include
+      the point. If <i>no</i> category passes, a <b>new category</b> is created at the point with spread γ.</li>
+      </ol>
+      <p>Unlike boxes and circles, a Gaussian can also <i>shrink</i>: when its points turn out to lie close
+      together, its spread gets smaller.</p>
+      <p>Tip: click any point and use <i>Replay decision</i> to see step by step why it ended up in its category.</p>
+    modes:
+      dual_vigilance:
+        defaults: {rho: 0.1, rho_lb: 0.01}
+        citation: the dual vigilance scheme of Brito da Silva, Elnabarawy &amp; Wunsch, 2019
+        note: >-
+          <p>The match value is the likelihood exp(−½·distance²), with the distance measured in standard
+          deviations. Each <b>ellipse</b> drawn is the area where the upper test (ρ_ub) passes; the wider
+          <b>dotted ellipse</b> around it is where the lower test (ρ_lb) passes. A point between the two starts a
+          new ellipse in the same cluster. Turn on <i>Regions</i> to see how far each cluster reaches.</p>
+      artmap:
+        defaults: {rho: 0.01}
+        note: >-
+          <p>Each <b>ellipse</b> drawn is where a point passes the baseline match test. Match tracking raises the
+          vigilance, which shrinks that area for the rest of the point's search.</p>

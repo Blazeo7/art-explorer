@@ -4,7 +4,7 @@ import pytest
 pytest.importorskip("PyQt6")
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
-from gui.algorithms import ALGORITHMS, FuzzyARTAdapter  # noqa: E402
+from gui.algorithms import ALGORITHMS  # noqa: E402
 from gui.controllers.application_controller import ApplicationController  # noqa: E402
 from gui.models import Dataset  # noqa: E402
 
@@ -31,7 +31,7 @@ def test_initial_view(controller):
     assert view.status == "ready"
     assert view.n_inputs == 4
     assert view.position == 0
-    assert view.algorithm.key == FuzzyARTAdapter.key
+    assert view.algorithm.key == "fuzzy_art"
 
 
 def test_run_to_end_assigns_every_point(controller):
@@ -188,7 +188,7 @@ def test_hypersphere_regions_and_story(controller):
 def test_unknown_algorithm_reports_error(controller):
     controller.set_algorithm("nope")
     assert controller.errors
-    assert controller.view().algorithm.key == FuzzyARTAdapter.key
+    assert controller.view().algorithm.key == "fuzzy_art"
 
 
 def test_switch_to_gaussian(controller):
@@ -364,8 +364,8 @@ def test_center_marks_skip_single_point_categories(app, key):
     controller = ApplicationController()
     window = MainWindow(controller)
     controller.set_algorithm(key)
-    # two close points (one category) and one far point (its own category)
-    controller.set_dataset(Dataset(np.array([[0.2, 0.2], [0.22, 0.21], [0.9, 0.9]]), "marks"))
+    # two close points (one category) and one far point (its own category; another class for ARTMAP)
+    controller.set_dataset(Dataset(np.array([[0.2, 0.2], [0.22, 0.21], [0.9, 0.9]]), "marks", labels=[0, 0, 1]))
     controller.run_to_end()
     view = controller.view()
     expected = [c for c in view.categories if c.n_points > 1]
@@ -384,13 +384,10 @@ def test_unbounded_mode_runs_every_algorithm(controller, key):
     controller.set_algorithm(key)
     controller.set_unbounded(True)
     overrides = {"fuzzy_art": {"sigmoid_center": 0.0, "sigmoid_scale": 20.0},
-                 "dual_vigilance_fuzzy_art": {"sigmoid_center": 0.0, "sigmoid_scale": 20.0},
                  "hypersphere_art": {"r_bar": 100.0},
-                 "dual_vigilance_hypersphere_art": {"r_bar": 100.0},
-                 "gaussian_art": {"gamma": 5.0},
-                 "dual_vigilance_gaussian_art": {"gamma": 5.0}}[key]
+                 "gaussian_art": {"gamma": 5.0}}[controller.view().algorithm.family_key]
     assert controller.set_parameters(overrides)
-    assert controller.set_dataset(Dataset(FAR_POINTS, "far"))
+    assert controller.set_dataset(Dataset(FAR_POINTS, "far", labels=[0, 0, 1, 1]))
     controller.run_to_end()
     view = controller.view()
     assert view.unbounded and view.status == "completed"
@@ -482,7 +479,7 @@ def test_no_reach_without_a_simple_shape(controller, key):
 def test_choice_parameter_slider_is_logarithmic(app):
     from gui.panels.parameter_panel import _FloatEditor
 
-    spec = next(p for p in FuzzyARTAdapter.parameters if p.key == "alpha")
+    spec = next(p for p in ALGORITHMS[0].parameters if p.key == "alpha")
     assert (spec.minimum, spec.maximum, spec.log) == (0.0001, 1000.0, True)
     committed = []
     editor = _FloatEditor(spec, lambda: committed.append(editor.value()))
@@ -533,16 +530,27 @@ def test_probe_with_dual_vigilance_can_join_the_cluster(controller):
     assert verdicts == ["learn", "join", "reject"]
 
 
-def test_dual_vigilance_switch_keeps_shared_values(controller):
+def test_dual_vigilance_mode_keeps_shared_values(controller):
     assert controller.set_parameters({"rho": 0.6, "beta": 0.5})
-    controller.set_dual_vigilance(True)
+    controller.set_mode("dual_vigilance")
     view = controller.view()
     assert view.algorithm.key == "dual_vigilance_fuzzy_art"
     values = view.parameter_values
     assert values["rho"] == 0.6 and values["beta"] == 0.5
     assert values["rho_lb"] == pytest.approx(0.6 * 0.8 / 0.9, abs=0.01) and values["rho_lb"] < values["rho"]
-    controller.set_dual_vigilance(False)
+    controller.set_mode("art")
     assert controller.view().algorithm.key == "fuzzy_art" and controller.view().parameter_values["rho"] == 0.6
+
+
+def test_artmap_mode_keeps_shared_values_but_not_the_vigilance(controller):
+    assert controller.set_parameters({"rho": 0.6, "beta": 0.5})
+    controller.set_mode("artmap")
+    values = controller.view().parameter_values
+    assert controller.view().algorithm.key == "fuzzy_artmap"
+    assert values["beta"] == 0.5 and values["rho"] == 0.0 and values["epsilon"] == 0.001
+    controller.set_mode("dual_vigilance")
+    values = controller.view().parameter_values
+    assert values["beta"] == 0.5 and (values["rho"], values["rho_lb"]) == (0.9, 0.8)
 
 
 def test_regions_fade_where_a_point_only_joins_the_cluster(controller):
@@ -558,21 +566,24 @@ def test_regions_fade_where_a_point_only_joins_the_cluster(controller):
     assert view.region_learns[view.regions >= 0].all(), "plain variants always learn where they accept"
 
 
-def test_algorithm_tabs_and_dual_vigilance_switch(app):
+def test_algorithm_tabs_and_mode_selector(app):
     from gui.main_window import MainWindow
 
     controller = ApplicationController()
     window = MainWindow(controller)
     panel = window.parameter_panel
     assert list(panel.tabs.buttons) == ["Fuzzy ART", "Hypersphere ART", "Gaussian ART"]
-    assert panel.tabs.current() == "Fuzzy ART" and not panel.dual_switch.isChecked()
-    panel.dual_switch.click()
+    assert list(panel.modes.buttons) == ["art", "dual_vigilance", "artmap"]
+    assert panel.tabs.current() == "Fuzzy ART" and panel.modes.current() == "art"
+    panel.modes.buttons["dual_vigilance"].click()
     assert controller.view().algorithm.key == "dual_vigilance_fuzzy_art"
     assert "rho_lb" in panel.form.values()
     panel.tabs.buttons["Gaussian ART"].click()
-    assert controller.view().algorithm.key == "dual_vigilance_gaussian_art", "the tab keeps dual vigilance on"
-    assert panel.dual_switch.isChecked() and panel.tabs.current() == "Gaussian ART"
-    panel.dual_switch.click()
+    assert controller.view().algorithm.key == "dual_vigilance_gaussian_art", "the tab keeps the mode"
+    assert panel.modes.current() == "dual_vigilance" and panel.tabs.current() == "Gaussian ART"
+    panel.modes.buttons["artmap"].click()
+    assert controller.view().algorithm.key == "gaussian_artmap" and "epsilon" in panel.form.values()
+    panel.modes.buttons["art"].click()
     assert controller.view().algorithm.key == "gaussian_art" and "rho_lb" not in panel.form.values()
     window.close()
 

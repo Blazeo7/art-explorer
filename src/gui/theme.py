@@ -53,9 +53,15 @@ QToolButton#Segment {{ background:transparent; border:none; border-radius:7px; p
 QToolButton#Segment:hover {{ background:{t.chip_hover}; color:{t.text}; }}
 QToolButton#Segment:checked {{ background:{t.accent_bg}; color:{t.accent}; }}
 
+/* Class chips of the add tool (supervised algorithms) */
+#ClassPicker {{ background:{t.card_bg}; border:1px solid {t.card_border}; border-radius:10px; }}
+#ClassPicker QLabel {{ background:transparent; }}
+QToolButton#ClassChip {{ background:{t.chip}; border:1px solid {t.chip_border}; border-radius:7px; padding:2px 8px;
+    min-width:14px; }}
+QToolButton#ClassChip:hover {{ background:{t.chip_hover}; }}
+QToolButton#ClassChip:checked {{ background:{t.accent_bg}; border-color:{t.accent}; color:{t.accent}; }}
+
 /* Parameters */
-#OptionRow {{ background:{t.chip}; border:1px solid {t.chip_border}; border-radius:10px; }}
-#OptionRow QLabel {{ background:transparent; }}
 #SymbolBadge {{ background:{t.accent_bg}; color:{t.accent}; border-radius:6px; padding:1px 5px;
                 font-weight:700; }}
 #ParamName {{ color:{t.text}; font-weight:500; }}

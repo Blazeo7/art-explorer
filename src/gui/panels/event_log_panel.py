@@ -10,7 +10,7 @@ from art.execution.events import Event
 from gui.algorithms.base import AlgorithmAdapter
 from gui.models import ExecutionView
 from gui.panels.base_panel import BasePanel
-from gui.models import cluster_name
+from gui.models import class_name, cluster_name
 from gui.visualization.palette import category_hex, qcolor, theme
 
 _NO_BG = QBrush()
@@ -45,6 +45,7 @@ class EventLogPanel(BasePanel):
         self._items: List[QTreeWidgetItem] = []  # index = step - 1
         self._headers: Dict[int, QTreeWidgetItem] = {}
         self._clusters: Dict[int, int] = {}  # category id → cluster, from CATEGORY_CREATED events
+        self._classes: Dict[int, int] = {}  # category id → class (supervised), from CATEGORY_CREATED events
         self._adapter: Optional[AlgorithmAdapter] = None
         self._dataset = None
         self._position = 0
@@ -72,6 +73,7 @@ class EventLogPanel(BasePanel):
             self._items.clear()
             self._headers.clear()
             self._clusters.clear()
+            self._classes.clear()
             self._events = ()
             self._current_item = None
             self._expanded_header = None
@@ -109,10 +111,15 @@ class EventLogPanel(BasePanel):
             header.setText(1, f"{coords}  …")
             header.setForeground(1, QBrush(QColor(theme().log_text)))
         else:
-            cluster = self._clusters.get(category)
-            name = f"C{category}" if cluster is None else f"C{category} (cluster {cluster_name(cluster)})"
+            cluster, label = self._clusters.get(category), self._classes.get(category)
+            if cluster is not None:
+                name, color = f"C{category} (cluster {cluster_name(cluster)})", cluster
+            elif label is not None:
+                name, color = f"C{category} ({class_name(label)})", label
+            else:
+                name, color = f"C{category}", category
             header.setText(1, f"{coords}  →  {name}")
-            header.setForeground(1, QBrush(QColor(category_hex(category if cluster is None else cluster))))
+            header.setForeground(1, QBrush(QColor(category_hex(color))))
 
     def _append(self, event: Event) -> None:
         adapter = self._adapter
@@ -129,6 +136,8 @@ class EventLogPanel(BasePanel):
         self._items.append(item)
         if event.type_name == "CATEGORY_CREATED" and event.data.get("cluster") is not None:
             self._clusters[event.category_id] = int(event.data["cluster"])
+        if event.type_name == "CATEGORY_CREATED" and event.data.get("label") is not None and adapter.supervised:
+            self._classes[event.category_id] = int(event.data["label"])
         category = adapter.assignment(event)
         if category is not None:
             self._set_header_text(header, event.input_index, category)

@@ -21,10 +21,14 @@ def carry_values(source: AlgorithmAdapter, values: Mapping[str, Any], target: Al
     """Editor values for `target` that keep what `source` shares with it.
 
     A lower vigilance the source does not have starts at the same ratio to ρ as in
-    the target's defaults (e.g. ρ_lb/ρ_ub = 0.8/0.9), so it stays below ρ.
+    the target's defaults (e.g. ρ_lb/ρ_ub = 0.8/0.9), so it stays below ρ. ARTMAP's
+    baseline vigilance means something else than ρ, so it is not carried in or out.
     """
     defaults = target.default_values()
     result = {k: values[k] for k in defaults if k in values}
+    if source.supervised != target.supervised:
+        result.pop("rho", None)
+        values = {k: v for k, v in values.items() if k != "rho"}
     if "rho_lb" in defaults and "rho_lb" not in values and "rho" in values and defaults.get("rho"):
         spec = next(p for p in target.parameters if p.key == "rho_lb")
         result["rho_lb"] = round(float(values["rho"]) * defaults["rho_lb"] / defaults["rho"], spec.decimals)
@@ -57,6 +61,7 @@ class ApplicationController(QObject):
         self._events: List[Event] = []
         self._records: Dict[int, InputRecord] = {}
         self._selected_sample: Optional[int] = None
+        self._add_label: Optional[int] = None  # class given to points added by clicking
         self._selected_category: Optional[int] = None
         self._show_regions = False
         self._region_view: Tuple[float, float, float, float] = UNIT_RECT
@@ -84,13 +89,18 @@ class ApplicationController(QObject):
         self._parameters = adapter.build_parameters(self._values, unbounded=self._unbounded)
         self._selected_category = None
         self._rebuild(target_inputs=self._engine.inputs_completed)
-        self.notice.emit(f"Switched to {adapter.name}")
+        if adapter.supervised and self._dataset.n_samples and not self._dataset.has_labels:
+            self.notice.emit(f"{adapter.name} learns from classes, but these points have none: they are only "
+                             "classified. Generate a dataset or add points with a class.")
+        else:
+            self.notice.emit(f"Switched to {adapter.name}")
         self._emit_view()
 
-    def set_dual_vigilance(self, enabled: bool) -> None:
-        """Switch to the same algorithm family with (or without) dual vigilance, keeping shared values."""
+    def set_mode(self, mode: str) -> None:
+        """Switch to the same algorithm family in another mode (art, dual_vigilance, artmap),
+        keeping shared parameter values."""
         target = next((a for a in self._adapters.values()
-                       if a.family == self._adapter.family and a.dual == bool(enabled)), None)
+                       if a.family_key == self._adapter.family_key and a.mode == mode), None)
         if target is None or target is self._adapter:
             return
         values = carry_values(self._adapter, self._values, target)
@@ -165,13 +175,20 @@ class ApplicationController(QObject):
         self.set_dataset(Dataset.empty(self._dataset.n_dims if self._dataset.n_dims <= 2 else 2))
         self.notice.emit("Canvas cleared. Click on the plot to add points.")
 
-    def add_point(self, coordinates: Sequence[float]) -> None:
+    def set_add_label(self, label: Optional[int]) -> None:
+        """Class of the points added by clicking (None = unlabeled test points)."""
+        self._add_label = None if label is None or label < 0 else int(label)
+        self._emit_view()
+
+    def add_point(self, coordinates: Sequence[float], label: Any = "current") -> None:
+        """Append a point; `label` defaults to the class chosen with set_add_label()."""
         point = np.asarray(coordinates, dtype=float)
         if not self._unbounded:
             point = np.clip(point, 0.0, 1.0)
+        label = self._add_label if label == "current" else label
         try:
-            dataset = self._dataset.with_point(point)
-            index = self._engine.add_sample(point)
+            dataset = self._dataset.with_point(point, label)
+            index = self._engine.add_sample(point, label)
         except _ERRORS as exc:
             self._fail(str(exc))
             return
@@ -335,6 +352,7 @@ class ApplicationController(QObject):
             n_categories=len(choices),
             vigilance=float(self._parameters.rho),
             lower_vigilance=getattr(self._parameters, "rho_lb", None),
+            label=self._algorithm.categories[category_id].label,
         )
 
     def show_category_creation(self, category_id: int) -> None:
@@ -363,7 +381,7 @@ class ApplicationController(QObject):
         algorithm = self._adapter.create()
         algorithm.initialize(self._parameters)
         engine = ExecutionEngine(algorithm)
-        engine.start(self._dataset.data)
+        engine.start(self._dataset.data, labels=[None if y < 0 else int(y) for y in self._dataset.labels])
         self._algorithm, self._engine = algorithm, engine
         self._resync()
         if target_inputs > 0:
@@ -499,6 +517,7 @@ class ApplicationController(QObject):
                 shape=adapter.category_shape(weight, n_dims, self._parameters),
                 cluster=getattr(c, "cluster", None),
                 reach=adapter.reach_shape(weight, n_dims, self._parameters),
+                label=getattr(c, "label", None),
             )
 
         categories = tuple(category_view(c) for c in self._algorithm.categories)
@@ -551,6 +570,9 @@ class ApplicationController(QObject):
             selected_events=selected_events,
             selected_category=selected_category,
             cluster_of={c.id: c.cluster for c in categories if c.cluster is not None},
+            class_of={c.id: c.label for c in categories if c.label is not None} if adapter.supervised else {},
+            supervised=adapter.supervised,
+            add_label=self._add_label,
             running=running,
             can_play=has_work,
             can_step=has_work,

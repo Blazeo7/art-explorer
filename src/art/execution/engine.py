@@ -191,6 +191,26 @@ class ExecutionEngine:
         if self._state.status != ExecutionStatus.IDLE:
             self._state.status = self._derive_status(ExecutionStatus.PAUSED)
 
+    def move_sample(self, index: int, to: int) -> None:
+        """Move a sample to position `to` in the presentation order.
+
+        Like remove_sample, the recorded steps that processed the earlier of the two
+        positions or anything after it are discarded.
+        """
+        n = len(self._dataset)
+        if not (0 <= index < n and 0 <= to < n):
+            raise IndexError(f"sample index {index} or target {to} out of range")
+        if index == to:
+            return
+        if self._state.status != ExecutionStatus.IDLE:
+            keep = self._last_step_before_input(min(index, to))
+            self._history.restore(keep)
+            if self._position > keep:
+                self._goto(keep)
+        self._dataset.insert(to, self._dataset.pop(index))
+        if self._state.status != ExecutionStatus.IDLE:
+            self._state.status = self._derive_status(ExecutionStatus.PAUSED)
+
     # ---------------------------------------------------------------- internals
 
     def _begin(self) -> None:

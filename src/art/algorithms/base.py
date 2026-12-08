@@ -66,3 +66,12 @@ class BaseART(ABC):
         Must not change the algorithm state.
         """
         raise NotImplementedError(f"{type(self).__name__} does not support prediction")
+
+    def classify(self, inputs: Any) -> tuple[np.ndarray, np.ndarray]:
+        """Like predict(), plus the winner's match value (NaN where no category accepts the input)."""
+        raise NotImplementedError(f"{type(self).__name__} does not support prediction")
+
+    def evaluate(self, inputs: Any) -> tuple[np.ndarray, np.ndarray]:
+        """(choices, matches): (n, n_categories) arrays of every category's choice and match value
+        for raw inputs, without learning. Must not change the algorithm state."""
+        raise NotImplementedError(f"{type(self).__name__} does not expose its choice and match functions")

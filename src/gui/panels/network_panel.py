@@ -29,7 +29,7 @@ class NetworkPanel(BasePanel):
         self.body.addWidget(self.now_label)
 
         self.view = NetworkView()
-        self.view.setMinimumHeight(160)
+        self.view.setMinimumHeight(240)
         self.body.addWidget(self.view, 1)
 
         self.details_label = QLabel("")

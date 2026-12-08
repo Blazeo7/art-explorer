@@ -8,7 +8,7 @@ from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QBrush, QColor, QPainterPath, QPen
 from PyQt6.QtWidgets import QGraphicsPathItem, QGraphicsRectItem
 
-from gui.models import CategoryShape, CategoryView, Dataset, ExecutionView
+from gui.models import CategoryShape, CategoryView, Dataset, ExecutionView, Probe
 from gui.visualization.palette import category_color, qcolor, theme
 
 INSPECT, ADD, REMOVE = "inspect", "add", "remove"
@@ -20,6 +20,9 @@ class DatasetPlot(pg.PlotWidget):
 
     Interaction depends on the mode: INSPECT selects points/categories, ADD
     spawns a point where the user clicks, REMOVE deletes the clicked point.
+    In 2-D, dragging with the right button from a category (or anywhere while
+    a category is selected) probes it: an arrow follows the cursor and
+    `show_probe` labels it with the category's choice and match there.
     The plot only emits intents; the controller changes the data.
     """
 
@@ -28,6 +31,8 @@ class DatasetPlot(pg.PlotWidget):
     add_requested = pyqtSignal(float, float)
     view_rect_changed = pyqtSignal(float, float, float, float)  # x0, x1, y0, y1 of the visible area (debounced)
     remove_requested = pyqtSignal(int)
+    probe_moved = pyqtSignal(int, object)  # category id, input point (tuple) under the cursor
+    probe_finished = pyqtSignal()
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent=parent, background=theme().plot_bg)
@@ -82,6 +87,19 @@ class DatasetPlot(pg.PlotWidget):
         for z, scatter in zip((10, 11, 13, 14, 15), scatters):
             scatter.setZValue(z)
             self.addItem(scatter)
+
+        self._probe_cat: Optional[int] = None
+        self._probe_pos: Tuple[float, float] = (0.0, 0.0)
+        self._probe_line = QGraphicsPathItem()
+        self._probe_head = QGraphicsPathItem()
+        for item in (self._probe_line, self._probe_head):
+            item.setZValue(20)
+            item.setVisible(False)
+            self.addItem(item)
+        self._probe_label = pg.TextItem("", anchor=(-0.04, 1.08))
+        self._probe_label.setZValue(31)
+        self._probe_label.setVisible(False)
+        self.addItem(self._probe_label)
 
         self._hint = pg.TextItem("", anchor=(0.5, 0.5))
         self._hint.setZValue(30)
@@ -269,6 +287,133 @@ class DatasetPlot(pg.PlotWidget):
             self.category_clicked.emit(self._category_at(x, y))
         event.accept()
 
+    def _view_pos(self, event) -> Optional[QPointF]:
+        return self._to_view(self.mapToScene(event.position().toPoint()))
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.RightButton and self._can_probe():
+            pos = self._view_pos(event)
+            if pos is not None:
+                cid = self._category_at(pos.x(), pos.y())
+                if cid is None and self._view is not None:
+                    cid = self._view.selected_category
+                if cid is not None:
+                    self._probe_cat = cid
+                    self.viewport().setCursor(Qt.CursorShape.CrossCursor)
+                    self._probe_to(pos.x(), pos.y())
+                    event.accept()
+                    return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:
+        if self._probe_cat is not None:
+            pos = self._view_pos(event)
+            if pos is not None:
+                self._probe_to(pos.x(), pos.y())
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:
+        if self._probe_cat is not None and event.button() == Qt.MouseButton.RightButton:
+            self.end_probe()
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
+    def end_probe(self) -> None:
+        if self._probe_cat is None:
+            return
+        self._probe_cat = None
+        for item in (self._probe_line, self._probe_head, self._probe_label):
+            item.setVisible(False)
+        self.set_mode(self._mode)  # restore the mode's cursor
+        self.probe_finished.emit()
+
+    @property
+    def probing(self) -> Optional[int]:
+        """Category being probed, or None."""
+        return self._probe_cat
+
+    def _can_probe(self) -> bool:
+        return self._dataset is not None and self._dataset.n_dims == 2 and self._view is not None
+
+    def _probe_to(self, x: float, y: float) -> None:
+        self._probe_pos = (x, y)
+        ax, ay = self._axes()
+        point = [0.0, 0.0]
+        point[ax], point[ay] = x, y
+        self._draw_probe_arrow(QColor(theme().selection))
+        self.probe_moved.emit(self._probe_cat, tuple(point))
+
+    def show_probe(self, probe: Optional[Probe]) -> None:
+        """Label the probe arrow with the category's choice and match at the cursor."""
+        if self._probe_cat is None or probe is None or self._view is None:
+            self._probe_label.setVisible(False)
+            return
+        t = theme()
+        color = {"learn": t.states["resonant"], "join": t.states["active"], "reject": t.states["rejected"]}[
+            probe.verdict]
+        self._draw_probe_arrow(QColor(color))
+        view = self._view
+        name_color = category_color(view.color_index(probe.category_id)).name()
+        if probe.verdict == "learn":
+            test, verdict = f"≥ ρ {probe.vigilance:.3f}", "learns the point"
+        elif probe.verdict == "join":
+            test, verdict = f"≥ ρ<sub>lb</sub> {probe.lower_vigilance:.3f}", "new category in its cluster"
+        else:
+            threshold = probe.lower_vigilance if probe.lower_vigilance is not None else probe.vigilance
+            sub = "<sub>lb</sub>" if probe.lower_vigilance is not None else ""
+            test, verdict = f"&lt; ρ{sub} {threshold:.3f}", "rejected"
+        self._probe_label.setHtml(
+            f"<div style='color:{t.text}; font-size:12px'>"
+            f"<b style='color:{name_color}'>{view.category_name(probe.category_id)}</b><br>"
+            f"choice T = <b>{probe.choice:.3f}</b> "
+            f"<span style='color:{t.muted}'>(rank {probe.rank} of {probe.n_categories})</span><br>"
+            f"match M = <b>{probe.match:.3f}</b> {test}<br>"
+            f"<b style='color:{color}'>→ {verdict}</b></div>"
+        )
+        self._probe_label.fill = pg.mkBrush(qcolor(t.probe_bg))
+        self._probe_label.border = pg.mkPen(color, width=1.2)
+        self._probe_label.setPos(*self._probe_pos)
+        self._probe_label.setVisible(True)
+
+    def _draw_probe_arrow(self, color: QColor) -> None:
+        view, cid = self._view, self._probe_cat
+        cat = next((c for c in view.categories if c.id == cid), None) if view is not None else None
+        if cat is None or cat.shape is None:
+            self._probe_line.setVisible(False)
+            self._probe_head.setVisible(False)
+            return
+        ax, ay = self._axes()
+        sx, sy = float(cat.shape.midpoint[ax]), float(cat.shape.midpoint[ay])
+        x, y = self._probe_pos
+        line = QPainterPath(QPointF(sx, sy))
+        line.lineTo(QPointF(x, y))
+        pen = QPen(color, 2.0)
+        pen.setCosmetic(True)
+        pen.setStyle(Qt.PenStyle.DashLine)
+        self._probe_line.setPen(pen)
+        self._probe_line.setPath(line)
+        self._probe_line.setVisible(True)
+        px, py = self._vb.viewPixelSize()
+        dx, dy = (x - sx) / px, (y - sy) / py  # in pixels
+        length = float(np.hypot(dx, dy))
+        if px <= 0 or py <= 0 or length < 1:
+            self._probe_head.setVisible(False)
+            return
+        ux, uy = dx / length, dy / length
+        size, half = min(13.0, length), 5.5
+        base = (x - size * ux * px, y - size * uy * py)
+        head = QPainterPath(QPointF(x, y))
+        head.lineTo(QPointF(base[0] - half * uy * px, base[1] + half * ux * py))
+        head.lineTo(QPointF(base[0] + half * uy * px, base[1] - half * ux * py))
+        head.closeSubpath()
+        self._probe_head.setPen(QPen(Qt.PenStyle.NoPen))
+        self._probe_head.setBrush(QBrush(color))
+        self._probe_head.setPath(head)
+        self._probe_head.setVisible(True)
+
     def _on_move(self, scene_pos) -> None:
         pos = self._to_view(scene_pos)
         if pos is None or self._mode == ADD:
@@ -324,6 +469,8 @@ class DatasetPlot(pg.PlotWidget):
             self._set_hover(None)
 
         self._draw_regions(view)
+        if self._probe_cat is not None and all(c.id != self._probe_cat for c in view.categories):
+            self.end_probe()
         self._draw_shapes(view)
         self._draw_reaches(view)
         self._draw_centers(view)
@@ -364,12 +511,16 @@ class DatasetPlot(pg.PlotWidget):
             self._regions.setVisible(False)
             return
         max_id = max(int(labels.max()), 0)
-        table = np.zeros((max_id + 2, 4), dtype=np.ubyte)  # last row = "no category" (transparent)
+        # rows 2·id (the category learns there) and 2·id + 1 (only passes the lower vigilance: faded);
+        # the last row is "no category" (transparent)
+        table = np.zeros((2 * max_id + 3, 4), dtype=np.ubyte)
         t = theme()
         for cid in range(max_id + 1):
             color = category_color(view.color_index(cid)).lighter(t.region_lighter)
-            table[cid] = (color.red(), color.green(), color.blue(), t.region_alpha)
-        rgba = table[np.where(labels >= 0, labels, max_id + 1)]
+            table[2 * cid] = (color.red(), color.green(), color.blue(), t.region_alpha)
+            table[2 * cid + 1] = (color.red(), color.green(), color.blue(), t.region_faded_alpha)
+        learns = view.region_learns if view.region_learns is not None else np.ones(labels.shape, dtype=bool)
+        rgba = table[np.where(labels >= 0, 2 * labels + (~learns).astype(int), 2 * max_id + 2)]
         self._regions.setImage(rgba, autoLevels=False)
         x0, x1, y0, y1 = view.region_rect
         self._regions.setRect(QRectF(x0, y0, x1 - x0, y1 - y0))
@@ -418,7 +569,8 @@ class DatasetPlot(pg.PlotWidget):
         """Dotted outline of where each category's cluster still takes a point (lower vigilance ρ_lb)."""
         ax, ay = self._axes()
         one_d = self._dataset.n_dims == 1
-        reaching = [c for c in view.categories if c.reach is not None]
+        # in regions mode the faded region shading shows the lower vigilance instead
+        reaching = [c for c in view.categories if c.reach is not None] if view.regions is None else []
         while len(self._reaches) < len(reaching):
             item = QGraphicsPathItem()
             item.setZValue(0.5)  # below the category outlines

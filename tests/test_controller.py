@@ -311,7 +311,8 @@ def test_inspector_card_shows_point_or_category(app):
     controller.select_category(1)
     assert controller.view().selected_sample is None, "one thing is inspected at a time"
     assert "C1" in card.title.text() and not card.replay_btn.isVisible()
-    assert card.action_btn.text() == "Show creation" and card.action_btn.isEnabled()
+    assert "Show creation" in card.action_btn.toolTip() and card.action_btn.isEnabled()
+    assert not card.decide_btn.isVisible()
     card.close_requested.emit()
     view = controller.view()
     assert view.selected_sample is None and view.selected_category is None and card.isHidden()
@@ -492,3 +493,159 @@ def test_choice_parameter_slider_is_logarithmic(app):
     assert editor.slider.value() == span // 7
     editor.set_value(1000.0)
     assert editor.slider.value() == editor.slider.maximum()
+
+
+def test_decide_now_presents_a_waiting_point_next(controller):
+    controller.step()  # point 0 is being processed
+    moved = controller.view().dataset.data[3].copy()
+    controller.decide_now(3)
+    view = controller.view()
+    assert view.processed == 2, "the point in progress is finished, then the chosen point is decided"
+    assert view.dataset.data[1].tolist() == moved.tolist() and view.selected_sample == 1
+    assert view.selected_record.end_step == view.position
+    assert view.dataset.n_samples == 4 and not controller.errors
+
+
+def test_decide_now_on_a_decided_point_shows_its_decision(controller):
+    controller.run_to_end()
+    controller.seek(0)
+    controller.decide_now(2)
+    view = controller.view()
+    assert view.selected_record.end_step == view.position and view.dataset.data[2].tolist() == POINTS[2]
+
+
+def test_probe_reports_choice_and_match(controller):
+    controller.run_to_end()
+    centre = controller.view().categories[0].shape.midpoint
+    probe = controller.probe(0, centre)
+    assert probe.verdict == "learn" and probe.rank == 1 and probe.match == pytest.approx(1.0, abs=0.3)
+    far = controller.probe(0, (1.0, 1.0) if centre[0] < 0.5 else (0.0, 0.0))
+    assert far.match < probe.match
+    assert controller.probe(99, centre) is None and controller.probe(0, (0.5,)) is None
+
+
+def test_probe_with_dual_vigilance_can_join_the_cluster(controller):
+    controller.set_dataset(Dataset(np.array([[0.2, 0.2]]), "one"))
+    controller.set_algorithm("dual_vigilance_hypersphere_art")
+    controller.set_parameters({"rho": 0.9, "rho_lb": 0.7, "r_bar": 1.0})
+    controller.run_to_end()
+    verdicts = [controller.probe(0, (0.2 + d, 0.2)).verdict for d in (0.05, 0.2, 0.5)]
+    assert verdicts == ["learn", "join", "reject"]
+
+
+def test_dual_vigilance_switch_keeps_shared_values(controller):
+    assert controller.set_parameters({"rho": 0.6, "beta": 0.5})
+    controller.set_dual_vigilance(True)
+    view = controller.view()
+    assert view.algorithm.key == "dual_vigilance_fuzzy_art"
+    values = view.parameter_values
+    assert values["rho"] == 0.6 and values["beta"] == 0.5
+    assert values["rho_lb"] == pytest.approx(0.6 * 0.8 / 0.9, abs=0.01) and values["rho_lb"] < values["rho"]
+    controller.set_dual_vigilance(False)
+    assert controller.view().algorithm.key == "fuzzy_art" and controller.view().parameter_values["rho"] == 0.6
+
+
+def test_regions_fade_where_a_point_only_joins_the_cluster(controller):
+    controller.set_dataset(Dataset(np.array([[0.3, 0.3], [0.7, 0.7]]), "two"))
+    controller.set_algorithm("dual_vigilance_hypersphere_art")
+    controller.run_to_end()
+    controller.set_show_regions(True)
+    view = controller.view()
+    covered = view.regions >= 0
+    assert view.region_learns[covered].any() and not view.region_learns[covered].all()
+    controller.set_algorithm("hypersphere_art")
+    view = controller.view()
+    assert view.region_learns[view.regions >= 0].all(), "plain variants always learn where they accept"
+
+
+def test_algorithm_tabs_and_dual_vigilance_switch(app):
+    from gui.main_window import MainWindow
+
+    controller = ApplicationController()
+    window = MainWindow(controller)
+    panel = window.parameter_panel
+    assert list(panel.tabs.buttons) == ["Fuzzy ART", "Hypersphere ART", "Gaussian ART"]
+    assert panel.tabs.current() == "Fuzzy ART" and not panel.dual_switch.isChecked()
+    panel.dual_switch.click()
+    assert controller.view().algorithm.key == "dual_vigilance_fuzzy_art"
+    assert "rho_lb" in panel.form.values()
+    panel.tabs.buttons["Gaussian ART"].click()
+    assert controller.view().algorithm.key == "dual_vigilance_gaussian_art", "the tab keeps dual vigilance on"
+    assert panel.dual_switch.isChecked() and panel.tabs.current() == "Gaussian ART"
+    panel.dual_switch.click()
+    assert controller.view().algorithm.key == "gaussian_art" and "rho_lb" not in panel.form.values()
+    window.close()
+
+
+def test_speed_chips_set_the_delay(app):
+    from gui.main_window import MainWindow
+    from gui.widgets.execution_bar import speed_delay
+
+    controller = ApplicationController()
+    window = MainWindow(controller)
+    bar = window.dataset_panel.execution
+    delays = []
+    bar.delay_changed.connect(delays.append)
+    bar.speed_buttons[16].click()
+    assert bar.speed == 16 and delays == [speed_delay(16)] and controller._timer.interval() == speed_delay(16)
+    assert speed_delay(1) == 2 * speed_delay(2)
+    window.close()
+
+
+def test_theme_button_switches_theme(app):
+    from gui.main_window import MainWindow
+    from gui.visualization.palette import theme
+
+    window = MainWindow(ApplicationController())
+    start = theme().name
+    window.theme_btn.click()
+    assert theme().name != start and window.act_light.isChecked() == (theme().name == "light")
+    window.theme_btn.click()
+    assert theme().name == start
+    window.close()
+
+
+def test_decide_now_button_on_the_card(app):
+    from gui.main_window import MainWindow
+
+    controller = ApplicationController()
+    window = MainWindow(controller)
+    window.show()
+    card = window.dataset_panel.card
+    controller.select_sample(5)
+    assert card.decide_btn.isVisible() and card.decide_btn.isEnabled()
+    card.decide_btn.click()
+    view = controller.view()
+    assert view.processed == 1 and view.selected_sample == 0 and view.selected_record.end_step == view.position
+    assert not card.decide_btn.isEnabled(), "a decided point cannot be decided again"
+    window.close()
+
+
+def test_right_drag_probes_a_category(app):
+    from PyQt6.QtCore import QPointF, Qt
+    from PyQt6.QtTest import QTest
+    from gui.main_window import MainWindow
+
+    controller = ApplicationController()
+    window = MainWindow(controller)
+    window.resize(1400, 900)
+    window.show()
+    controller.set_dataset(Dataset(np.array(POINTS), "test"))
+    controller.run_to_end()
+    app.processEvents()
+    plot = window.dataset_panel.plot
+    mid = controller.view().categories[0].shape.midpoint
+
+    def px(x, y):
+        return plot.mapFromScene(plot._vb.mapViewToScene(QPointF(x, y)))
+
+    QTest.mousePress(plot.viewport(), Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier, px(*mid))
+    assert plot.probing == 0
+    QTest.mouseMove(plot.viewport(), px(0.6, 0.4))
+    assert plot._probe_label.isVisible() and plot._probe_line.isVisible()
+    assert "C0" in plot._probe_label.toPlainText() and "match M" in plot._probe_label.toPlainText()
+    QTest.mouseRelease(plot.viewport(), Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier, px(0.6, 0.4))
+    assert plot.probing is None and not plot._probe_label.isVisible()
+    QTest.mousePress(plot.viewport(), Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier, px(-0.5, -0.5))
+    assert plot.probing is None, "nothing to probe outside every category with none selected"
+    window.close()

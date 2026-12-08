@@ -19,6 +19,7 @@ class DualVigilanceHypersphereARTAdapter(dv.DualVigilanceAdapterMixin, Hypersphe
     """Hypersphere ART adapter plus the second vigilance and cluster wording."""
 
     key = "dual_vigilance_hypersphere_art"
+    dual = True
     name = "Dual Vigilance Hypersphere ART"
     algorithm_class = DualVigilanceHypersphereART
     parameters_class = DualVigilanceHypersphereARTParameters

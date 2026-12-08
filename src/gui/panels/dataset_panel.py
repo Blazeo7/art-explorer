@@ -25,9 +25,10 @@ from gui.widgets.icons import set_icon
 from gui.widgets.inspector_card import InspectorCard
 
 _MODE_HINTS = {
-    INSPECT: "Click a point to see why it joined its category · click a category's region to highlight it",
-    ADD: "Click anywhere to add a point. New points are presented after the existing ones",
-    REMOVE: "Click a point to remove it. If it was already learned, the network re-learns without it",
+    INSPECT: "Click a point or category to inspect it  ·  right-drag from a category to probe its choice "
+             "and match",
+    ADD: "Click anywhere to add a point; it is presented after the existing ones",
+    REMOVE: "Click a point to remove it; the network re-learns without it",
 }
 
 
@@ -70,6 +71,8 @@ class DatasetPanel(BasePanel):
     replay_requested = pyqtSignal(int)
     decision_requested = pyqtSignal(int)
     creation_requested = pyqtSignal(int)
+    decide_now_requested = pyqtSignal(int)
+    probe_requested = pyqtSignal(int, object)  # category id, input point
 
     def __init__(self, parent=None) -> None:
         super().__init__("", parent)
@@ -143,10 +146,11 @@ class DatasetPanel(BasePanel):
 
         timeline = QHBoxLayout()
         history = QLabel("History")
-        history.setObjectName("Muted")
+        history.setObjectName("Caption")
         history.setToolTip("Drag to travel through every recorded step")
         timeline.addWidget(history)
         self.timeline = QSlider(Qt.Orientation.Horizontal)
+        self.timeline.setObjectName("Timeline")
         self.timeline.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.timeline.setToolTip("Drag to travel through every recorded step")
         timeline.addWidget(self.timeline, 1)
@@ -173,6 +177,8 @@ class DatasetPanel(BasePanel):
         self.card.replay_requested.connect(self.replay_requested)
         self.card.decision_requested.connect(self.decision_requested)
         self.card.creation_requested.connect(self.creation_requested)
+        self.card.decide_now_requested.connect(self.decide_now_requested)
+        self.plot.probe_moved.connect(self.probe_requested)
         self._on_expand_toggled(False)
         self.x_spin.valueChanged.connect(self._axes_changed)
         self.y_spin.valueChanged.connect(self._axes_changed)

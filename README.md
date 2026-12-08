@@ -26,8 +26,10 @@ into something you can watch and step through.
 
 **Features**
 
-- **Step-by-step execution**: play, pause, step forward, step back, or jump to any point in the history. Going back
-  does not discard anything, and stepping forward replays the recorded steps.
+- **Step-by-step execution**: play (speed ×1 to ×16), pause, step forward, step back, or jump to any point in the
+  history. Going back does not discard anything, and stepping forward replays the recorded steps.
+- **Algorithm tabs**: Fuzzy, Hypersphere and Gaussian ART, each with a *Dual vigilance* switch. Parameter
+  explanations are in tooltips.
 - **Phase strip and network view**: the current phase (compare → pick best → match test → reject / resonate → learn)
   is highlighted, and the F1/F2 layer diagram shows the input values, the choice values and the match values.
 - **Plain-language explanations**: every step is described in everyday words ("Match test: 0.003 < ρ 0.010, so C0 is
@@ -36,9 +38,12 @@ into something you can watch and step through.
   or add and remove points with the mouse in the middle of a run.
 - **Live parameters**: change the vigilance, learning rate or any other parameter and the run is recomputed up to the
   same point.
-- **Inspector**: click a point to see its category, match value and the step that decided it. Click a category to see
-  its size, shape parameters and the step that created it.
-- **Category regions**: colour the plane by the category each location would be assigned to.
+- **Inspector**: click a point to see its category, match value and the step that decided it; *Decide now* presents a
+  waiting point next. Click a category to see its size, shape parameters and the step that created it.
+- **Category regions**: colour the plane by the category each location would be assigned to. With dual vigilance a
+  fainter shade marks where a point would only start a new category in the cluster, and dotted outlines show the
+  lower vigilance of circles and ellipses.
+- **Probe**: right-drag from a category to see its choice and match value wherever the cursor points.
 - **Unbounded mode**: work with raw coordinates outside the unit square (Fuzzy ART can squash its inputs with a
   sigmoid).
 
@@ -86,7 +91,8 @@ animation or **→** to go forward one step, and use **Help → How does it work
 | Ctrl+G | generate dataset | F1 | help |
 | T | light / dark theme | | |
 
-The app starts in the dark theme. **View → Light theme** (T) switches live; to start in the light theme, run
+The app starts in the dark theme. The ☀ / ☾ button in the top-right corner or **View → Light theme** (T) switches
+live; to start in the light theme, run
 `./run.sh --light` or set `ART_THEME=light`.
 
 To load your own data, use a text file with one point per row and one column per dimension, separated by commas,
@@ -107,9 +113,9 @@ The tests run headless (`QT_QPA_PLATFORM=offscreen`), so no display is needed.
 
 ![Main parts of the application window](docs/screenshots/overview-annotated.png)
 
-**Inspector card** for a selected point (left) and a selected category (right). *Show decision* jumps to the step that
-decided the point, the replay button goes back to just before it was presented, and *Show creation* jumps to the step
-that created the category.
+**Inspector card** for a selected point (left) and a selected category (right). Its icon buttons replay the decision
+(back to just before the point was presented), *Decide now* (presents a waiting point next), and *Show decision* /
+*Show creation* (jump to the step that decided the point or created the category).
 
 <p>
   <img src="docs/screenshots/inspect-point.png" alt="Inspecting a point" width="49%">

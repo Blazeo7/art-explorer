@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from typing import Any, Dict, Optional
 
 from PyQt6.QtCore import Qt, pyqtSignal
@@ -23,30 +24,53 @@ from gui.panels.base_panel import BasePanel
 from gui.widgets.execution_bar import tool_button
 
 
+_LOG_TICKS_PER_DECADE = 100
+
+
 class _FloatEditor:
-    """Spin box (and optional slider) for one float parameter."""
+    """Spin box (and optional slider) for one float parameter.
+
+    A linear slider has one tick per last decimal; a logarithmic one (`spec.log`)
+    has _LOG_TICKS_PER_DECADE ticks per power of ten.
+    """
 
     def __init__(self, spec: ParameterSpec, on_commit) -> None:
         self.spec = spec
         self._scale = 10 ** spec.decimals
+        if spec.log:
+            self._log_min = math.log10(spec.minimum)
+            self._log_max = math.log10(spec.maximum)
         self.spin = QDoubleSpinBox()
         self.spin.setDecimals(spec.decimals)
         self.spin.setRange(spec.minimum, spec.maximum)
         self.spin.setSingleStep(spec.step)
         self.spin.setKeyboardTracking(False)
         self.spin.setFixedWidth(84)
-        if not spec.slider:
+        if not spec.slider or spec.log:
             self.spin.setStepType(QAbstractSpinBox.StepType.AdaptiveDecimalStepType)
         if spec.special_text:
             self.spin.setSpecialValueText(spec.special_text)
         self.slider: Optional[QSlider] = None
         if spec.slider:
             self.slider = QSlider(Qt.Orientation.Horizontal)
-            self.slider.setRange(round(spec.minimum * self._scale), round(spec.maximum * self._scale))
+            self.slider.setRange(self._to_tick(spec.minimum), self._to_tick(spec.maximum))
             self.slider.setTracking(False)  # commit on release; the spin box follows live
-            self.slider.sliderMoved.connect(lambda v: self._show(v / self._scale))
-            self.slider.valueChanged.connect(lambda v: self._commit(v / self._scale, on_commit))
+            self.slider.sliderMoved.connect(lambda t: self._show(self._from_tick(t)))
+            self.slider.valueChanged.connect(lambda t: self._commit(self._from_tick(t), on_commit))
         self.spin.valueChanged.connect(lambda v: self._commit(v, on_commit))
+
+    def _to_tick(self, value: float) -> int:
+        if not self.spec.log:
+            return round(value * self._scale)
+        value = min(max(value, self.spec.minimum), self.spec.maximum)
+        return round((math.log10(value) - self._log_min) * _LOG_TICKS_PER_DECADE)
+
+    def _from_tick(self, tick: int) -> float:
+        if not self.spec.log:
+            return tick / self._scale
+        value = 10 ** (self._log_min + tick / _LOG_TICKS_PER_DECADE)
+        digits = 1 - math.floor(math.log10(value))  # two significant digits: 0.00031, 0.42, 7.5, 120
+        return float(round(value, min(digits, self.spec.decimals)))
 
     def _show(self, value: float) -> None:
         self.spin.blockSignals(True)
@@ -64,7 +88,7 @@ class _FloatEditor:
         self._show(float(value))
         if self.slider is not None:
             self.slider.blockSignals(True)
-            self.slider.setValue(round(float(value) * self._scale))
+            self.slider.setValue(self._to_tick(float(value)))
             self.slider.blockSignals(False)
 
 

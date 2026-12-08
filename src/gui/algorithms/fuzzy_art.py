@@ -33,7 +33,7 @@ class FuzzyARTAdapter(SearchARTAdapter):
         ParameterSpec(
             "alpha", "Choice parameter", "α",
             "Small tie-breaker. Smaller values prefer categories that already fit tightly.",
-            default=0.001, minimum=0.0001, maximum=10.0, step=0.001, decimals=4, slider=False,
+            default=0.001, minimum=0.0001, maximum=1000.0, step=0.001, decimals=4, log=True,
         ),
         ParameterSpec(
             "complement_coding", "Complement coding", "",

@@ -28,6 +28,7 @@ class ParameterSpec:
     step: float = 0.01
     decimals: int = 2
     slider: bool = True
+    log: bool = False  # slider moves along log10(value), so every decade gets the same travel (minimum > 0)
     special_text: str = ""  # shown instead of the minimum value, e.g. "auto"
     unbounded_only: bool = False  # only meaningful (and shown) when the input space is unbounded
 

@@ -164,8 +164,8 @@ class ParameterPanel(BasePanel):
         super().__init__("Algorithm", parent)
         self._adapter: Optional[AlgorithmAdapter] = None
 
-        self.help_btn = tool_button("help", "How does this algorithm work? (F1)", "#8ab4f8", 20)
-        self.defaults_btn = tool_button("restore", "Restore default parameters", "#bdbdbd", 18)
+        self.help_btn = tool_button("help", "How does this algorithm work? (F1)", "accent", 20)
+        self.defaults_btn = tool_button("restore", "Restore default parameters", "neutral", 18)
         self.add_header_widget(self.defaults_btn)
         self.add_header_widget(self.help_btn)
 

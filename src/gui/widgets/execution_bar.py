@@ -4,17 +4,18 @@ from PyQt6.QtCore import QSize, Qt, pyqtSignal
 from PyQt6.QtWidgets import QHBoxLayout, QLabel, QSlider, QToolButton, QWidget
 
 from gui.models import ExecutionView
-from gui.visualization.palette import STATUS_STYLES
-from gui.widgets.icons import icon
+from gui.visualization.palette import status_style
+from gui.widgets.icons import set_icon
 
 # Delay between animated steps (ms), slowest → fastest. 0 = as fast as possible.
 SPEED_DELAYS = (1200, 700, 400, 220, 120, 50, 0)
 DEFAULT_SPEED = 3
 
 
-def tool_button(icon_name: str, tooltip: str, color: str = "#e6e6e6", size: int = 22) -> QToolButton:
+def tool_button(icon_name: str, tooltip: str, role: str = "default", size: int = 22) -> QToolButton:
+    """Flat icon button; `role` picks the icon colour from the active theme."""
     button = QToolButton()
-    button.setIcon(icon(icon_name, color))
+    set_icon(button, icon_name, role)
     button.setIconSize(QSize(size, size))
     button.setToolTip(tooltip)
     button.setAutoRaise(True)
@@ -40,7 +41,7 @@ class ExecutionBar(QWidget):
 
         self.to_start_btn = tool_button("to_start", "Back to the start (Home)\nThe recorded steps are kept")
         self.back_btn = tool_button("step_back", "Step back (←)")
-        self.play_btn = tool_button("play", "Play (Space)", "#3ddc84", 26)
+        self.play_btn = tool_button("play", "Play (Space)", "play", 26)
         self.step_btn = tool_button("step_forward", "Step forward (→)\nOne stage of the algorithm")
         self.end_btn = tool_button("to_end", "Run to the end (End)")
         for button in (self.to_start_btn, self.back_btn, self.play_btn, self.step_btn, self.end_btn):
@@ -84,10 +85,10 @@ class ExecutionBar(QWidget):
         if view.running != self._playing:
             self._playing = view.running
             if view.running:
-                self.play_btn.setIcon(icon("pause", "#ffc857"))
+                set_icon(self.play_btn, "pause", "pause")
                 self.play_btn.setToolTip("Pause (Space)")
             else:
-                self.play_btn.setIcon(icon("play", "#3ddc84"))
+                set_icon(self.play_btn, "play", "play")
                 self.play_btn.setToolTip("Play (Space)")
         self.play_btn.setEnabled(view.can_play)
         self.step_btn.setEnabled(view.can_step)
@@ -95,7 +96,7 @@ class ExecutionBar(QWidget):
         self.back_btn.setEnabled(view.can_back)
         self.to_start_btn.setEnabled(view.can_reset)
 
-        bg, fg, label = STATUS_STYLES.get(view.status, STATUS_STYLES["ready"])
+        bg, fg, label = status_style(view.status)
         self.status.setText(label)
         self.status.setStyleSheet(
             f"background:{bg}; color:{fg}; border-radius:10px; padding:3px 10px; font-weight:600;"

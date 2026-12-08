@@ -21,7 +21,7 @@ from gui.panels.base_panel import BasePanel
 from gui.inspection import summarize_category, summarize_point
 from gui.visualization.dataset_plot import ADD, INSPECT, REMOVE, DatasetPlot
 from gui.widgets.execution_bar import ExecutionBar, tool_button
-from gui.widgets.icons import icon
+from gui.widgets.icons import set_icon
 from gui.widgets.inspector_card import InspectorCard
 
 _MODE_HINTS = {
@@ -31,9 +31,10 @@ _MODE_HINTS = {
 }
 
 
-def _text_button(icon_name: str, text: str, color: str, tooltip: str, checkable: bool = False) -> QToolButton:
+def _text_button(icon_name: str, text: str, role: str, tooltip: str, checkable: bool = False) -> QToolButton:
+    """Labelled chip; `role` picks the icon colour (and the checked accent) from the active theme."""
     button = QToolButton()
-    button.setIcon(icon(icon_name, color))
+    set_icon(button, icon_name, role)
     button.setIconSize(QSize(18, 18))
     button.setText(text)
     button.setToolTip(tooltip)
@@ -41,7 +42,7 @@ def _text_button(icon_name: str, text: str, color: str, tooltip: str, checkable:
     button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
     button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
     button.setObjectName("ToolChip")
-    button.setStyleSheet(f"QToolButton#ToolChip:checked {{ border-color:{color}; color:{color}; }}")
+    button.setProperty("accent", role)  # checked colour comes from the theme's QSS
     return button
 
 
@@ -76,9 +77,9 @@ class DatasetPanel(BasePanel):
 
         tools = QHBoxLayout()
         tools.setSpacing(4)
-        self.load_btn = _text_button("folder", "Load", "#f1a14e", "Load a dataset from CSV / TXT / NPY (Ctrl+O)")
-        self.generate_btn = _text_button("sparkle", "Generate", "#b07cf0", "Generate random clusters (Ctrl+G)")
-        self.clear_btn = _text_button("trash", "Clear", "#bdbdbd", "Start from an empty canvas")
+        self.load_btn = _text_button("folder", "Load", "load", "Load a dataset from CSV / TXT / NPY (Ctrl+O)")
+        self.generate_btn = _text_button("sparkle", "Generate", "generate", "Generate random clusters (Ctrl+G)")
+        self.clear_btn = _text_button("trash", "Clear", "neutral", "Start from an empty canvas")
         for button in (self.load_btn, self.generate_btn, self.clear_btn):
             tools.addWidget(button)
         tools.addSpacing(6)
@@ -86,9 +87,9 @@ class DatasetPanel(BasePanel):
         tools.addSpacing(6)
 
         self.mode_buttons: Dict[str, QToolButton] = {
-            INSPECT: _text_button("pointer", "Inspect", "#8ab4f8", "Select points and categories (1)", True),
-            ADD: _text_button("add", "Add", "#3ddc84", "Click on the plot to add points (2)", True),
-            REMOVE: _text_button("remove", "Remove", "#ff6b6b", "Click on points to remove them (3)", True),
+            INSPECT: _text_button("pointer", "Inspect", "inspect", "Select points and categories (1)", True),
+            ADD: _text_button("add", "Add", "add", "Click on the plot to add points (2)", True),
+            REMOVE: _text_button("remove", "Remove", "remove", "Click on points to remove them (3)", True),
         }
         self.mode_group = QButtonGroup(self)
         self.mode_group.setExclusive(True)
@@ -101,17 +102,17 @@ class DatasetPanel(BasePanel):
         tools.addWidget(_separator())
         tools.addSpacing(6)
 
-        self.regions_btn = _text_button("regions", "Regions", "#e5d44e",
+        self.regions_btn = _text_button("regions", "Regions", "regions",
                                         "Colour the plane by the category each location would join (R)", True)
         tools.addWidget(self.regions_btn)
         self.unbounded_btn = _text_button(
-            "unbounded", "Unbounded", "#4ed1d1",
+            "unbounded", "Unbounded", "unbounded",
             "Off: points live in the unit box [0, 1].\nOn: raw coordinates without limits; Fuzzy ART variants "
             "squash them with a sigmoid (U)", True)
         tools.addWidget(self.unbounded_btn)
-        self.fit_btn = tool_button("fit", "Fit the view", "#bdbdbd", 18)
+        self.fit_btn = tool_button("fit", "Fit the view", "neutral", 18)
         tools.addWidget(self.fit_btn)
-        self.expand_btn = tool_button("expand", "", "#bdbdbd", 18)
+        self.expand_btn = tool_button("expand", "", "neutral", 18)
         self.expand_btn.setCheckable(True)
         tools.addWidget(self.expand_btn)
         tools.addStretch(1)
@@ -231,6 +232,9 @@ class DatasetPanel(BasePanel):
         if dialog.exec():
             self.dataset_loaded.emit(dialog.dataset())
 
+    def apply_theme(self) -> None:
+        self.plot.apply_theme()
+
     def update_view(self, view: ExecutionView) -> None:
         ds = view.dataset
         if ds.n_dims != self._dims:
@@ -275,7 +279,7 @@ class DatasetPanel(BasePanel):
         self.plot.set_axes(self.x_spin.value() - 1, self.y_spin.value() - 1)
 
     def _on_expand_toggled(self, expanded: bool) -> None:
-        self.expand_btn.setIcon(icon("collapse" if expanded else "expand", "#bdbdbd"))
+        set_icon(self.expand_btn, "collapse" if expanded else "expand", "neutral")
         self.expand_btn.setToolTip("Show the event log again (F)" if expanded
                                    else "Enlarge the plot: hide the event log (F)")
         self._update_card()

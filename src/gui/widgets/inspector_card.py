@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import List, Optional, Sequence, Tuple
 
 from PyQt6.QtCore import QSize, Qt, pyqtSignal
-from PyQt6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QToolButton, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QToolButton, QVBoxLayout, QWidget
 
 from gui.inspection import CategorySummary, PointSummary
 from gui.widgets.icons import set_icon
@@ -15,6 +15,7 @@ class InspectorCard(QFrame):
     decision_requested = pyqtSignal(int)   # point index
     replay_requested = pyqtSignal(int)     # point index
     creation_requested = pyqtSignal(int)   # category id
+    decide_now_requested = pyqtSignal(int)  # point index
     close_requested = pyqtSignal()
 
     def __init__(self, parent=None) -> None:
@@ -50,24 +51,36 @@ class InspectorCard(QFrame):
         layout.addWidget(self._rows_host)
 
         buttons = QHBoxLayout()
-        buttons.setSpacing(4)
-        self.replay_btn = QToolButton()
-        set_icon(self.replay_btn, "to_start", "accent")
-        self.replay_btn.setIconSize(QSize(16, 16))
-        self.replay_btn.setToolTip("Replay decision: go to just before this point was presented")
-        self.replay_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.action_btn = QPushButton("")
-        set_icon(self.action_btn, "step_forward", "play")
-        self.action_btn.setIconSize(QSize(14, 14))
-        self.action_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        buttons.addWidget(self.replay_btn)
-        buttons.addWidget(self.action_btn, 1)
+        buttons.setSpacing(6)
+        buttons.addStretch(1)
+        self.replay_btn = self._action_button("to_start", "accent")
+        self.replay_btn.setToolTip("<b>Replay decision</b><br>Go to just before this point was presented, "
+                                   "then step through its search")
+        self.decide_btn = self._action_button("bolt", "pause")
+        self.decide_btn.setToolTip("<b>Decide now</b><br>Present this point next, ahead of the waiting ones, "
+                                   "and jump to its decision")
+        self.action_btn = self._action_button("target", "play")
+        for button in (self.replay_btn, self.decide_btn, self.action_btn):
+            buttons.addWidget(button)
         layout.addLayout(buttons)
 
         self.setFixedWidth(280)
         self.close_btn.clicked.connect(self.close_requested)
         self.replay_btn.clicked.connect(lambda: self._point is not None and self.replay_requested.emit(self._point))
+        self.decide_btn.clicked.connect(
+            lambda: self._point is not None and self.decide_now_requested.emit(self._point))
         self.action_btn.clicked.connect(self._on_action)
+
+    @staticmethod
+    def _action_button(icon_name: str, role: str) -> QToolButton:
+        button = QToolButton()
+        button.setObjectName("CardAction")
+        set_icon(button, icon_name, role)
+        button.setIconSize(QSize(18, 18))
+        button.setFixedSize(34, 30)
+        button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        return button
 
     # ------------------------------------------------------------------ API
 
@@ -78,22 +91,27 @@ class InspectorCard(QFrame):
                         ("Status", summary.status_html)))
         self.replay_btn.setVisible(True)
         self.replay_btn.setEnabled(summary.can_replay)
-        self._set_action(summary.decision_label, summary.decision_tooltip, summary.can_decide)
+        self.decide_btn.setVisible(True)
+        self.decide_btn.setEnabled(summary.can_decide_now)
+        decided = summary.decision_label == "Show decision"
+        self._set_action("target" if decided else "to_end", summary.decision_label, summary.decision_tooltip,
+                         summary.can_decide)
 
     def set_category(self, summary: CategorySummary) -> None:
         self._point, self._category = None, summary.category_id
         self.title.setText(summary.title_html)
         self._set_rows(summary.rows)
         self.replay_btn.setVisible(False)
+        self.decide_btn.setVisible(False)
         tooltip = (f"Jump to step {summary.created_step}, where this category was created"
                    if summary.created_step is not None else "")
-        self._set_action("Show creation", tooltip, summary.can_show_creation)
+        self._set_action("sparkle", "Show creation", tooltip, summary.can_show_creation)
 
     # ------------------------------------------------------------- internals
 
-    def _set_action(self, text: str, tooltip: str, enabled: bool) -> None:
-        self.action_btn.setText(text)
-        self.action_btn.setToolTip(tooltip)
+    def _set_action(self, icon_name: str, title: str, tooltip: str, enabled: bool) -> None:
+        set_icon(self.action_btn, icon_name, "play")
+        self.action_btn.setToolTip(f"<b>{title}</b><br>{tooltip}" if tooltip else f"<b>{title}</b>")
         self.action_btn.setEnabled(enabled)
 
     def _set_rows(self, rows: Sequence[Tuple[str, str]]) -> None:

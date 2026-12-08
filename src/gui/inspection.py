@@ -21,6 +21,7 @@ class PointSummary:
     decision_label: str        # "Show decision" or "Run until decided"
     decision_tooltip: str
     can_decide: bool
+    can_decide_now: bool = False  # waiting: can be presented ahead of the others
 
     @property
     def status_html(self) -> str:
@@ -69,7 +70,7 @@ def summarize_point(view: ExecutionView, max_coordinates: int = 6) -> Optional[P
         can_decide = record.end_step != view.position
     else:
         label = "Run until decided"
-        tooltip = "Run the simulation until this point gets a category"
+        tooltip = "Run the simulation in order until this point gets a category"
         can_decide = True
 
     return PointSummary(
@@ -83,6 +84,7 @@ def summarize_point(view: ExecutionView, max_coordinates: int = 6) -> Optional[P
         decision_label=label,
         decision_tooltip=tooltip,
         can_decide=can_decide,
+        can_decide_now=record is None,
     )
 
 

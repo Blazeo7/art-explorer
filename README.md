@@ -82,6 +82,10 @@ animation or **→** to go forward one step, and use **Help → How does it work
 | Home / End | back to start / run to the end | U | unbounded coordinates |
 | Ctrl+O | load dataset | F | enlarge the plot |
 | Ctrl+G | generate dataset | F1 | help |
+| T | light / dark theme | | |
+
+The app starts in the dark theme. **View → Light theme** (T) switches live; to start in the light theme, run
+`./run.sh --light` or set `ART_THEME=light`.
 
 To load your own data, use a text file with one point per row and one column per dimension, separated by commas,
 semicolons, tabs or spaces. A header row and lines starting with `#` are skipped. Values must lie in [0, 1] unless

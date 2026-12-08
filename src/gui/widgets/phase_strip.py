@@ -7,11 +7,7 @@ from PyQt6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen, QPolygonF
 from PyQt6.QtWidgets import QSizePolicy, QWidget
 
 from gui.algorithms.base import PhaseSpec
-from gui.visualization.palette import STATE_COLORS
-
-_IDLE_BG = QColor("#161616")
-_IDLE_FG = QColor("#8a8a8a")
-_ARROW = QColor("#3a3a3a")
+from gui.visualization.palette import theme
 
 
 class PhaseStrip(QWidget):
@@ -56,26 +52,27 @@ class PhaseStrip(QWidget):
         painter.setFont(font)
         metrics = QFontMetrics(font)
         rects = self._chip_rects()
+        t = theme()
         for i, (phase, rect) in enumerate(zip(self._phases, rects)):
             lit = phase.key == self._current
-            tone = QColor(STATE_COLORS.get(phase.tone, STATE_COLORS["active"]))
+            tone = QColor(t.states.get(phase.tone, t.states["active"]))
             if lit:
                 bg = QColor(tone)
-                bg.setAlpha(55)
+                bg.setAlpha(t.phase_lit_alpha)
                 painter.setPen(QPen(tone, 1.4))
                 painter.setBrush(bg)
             else:
-                painter.setPen(QPen(QColor("#262626"), 1))
-                painter.setBrush(_IDLE_BG)
+                painter.setPen(QPen(QColor(t.phase_idle_border), 1))
+                painter.setBrush(QColor(t.phase_idle_bg))
             painter.drawRoundedRect(rect, 6, 6)
-            painter.setPen(tone if lit else _IDLE_FG)
+            painter.setPen(tone if lit else QColor(t.phase_idle_fg))
             text = metrics.elidedText(phase.label, Qt.TextElideMode.ElideRight, int(rect.width() - 4))
             painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, text)
             if i < len(rects) - 1:
                 x = rect.right() + 2.5
                 y = rect.center().y()
                 painter.setPen(Qt.PenStyle.NoPen)
-                painter.setBrush(_ARROW)
+                painter.setBrush(QColor(t.phase_arrow))
                 painter.drawPolygon(QPolygonF([QPointF(x, y - 3.5), QPointF(x + 4.5, y), QPointF(x, y + 3.5)]))
         painter.end()
 

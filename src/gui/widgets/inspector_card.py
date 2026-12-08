@@ -6,7 +6,7 @@ from PyQt6.QtCore import QSize, Qt, pyqtSignal
 from PyQt6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QToolButton, QVBoxLayout, QWidget
 
 from gui.inspection import CategorySummary, PointSummary
-from gui.widgets.icons import icon
+from gui.widgets.icons import set_icon
 
 
 class InspectorCard(QFrame):
@@ -32,7 +32,7 @@ class InspectorCard(QFrame):
         self.title.setObjectName("SampleTitle")
         top.addWidget(self.title, 1)
         self.close_btn = QToolButton()
-        self.close_btn.setIcon(icon("close", "#9a9a9a"))
+        set_icon(self.close_btn, "close", "close")
         self.close_btn.setIconSize(QSize(14, 14))
         self.close_btn.setAutoRaise(True)
         self.close_btn.setToolTip("Deselect")
@@ -52,11 +52,12 @@ class InspectorCard(QFrame):
         buttons = QHBoxLayout()
         buttons.setSpacing(4)
         self.replay_btn = QToolButton()
-        self.replay_btn.setIcon(icon("to_start", "#8ab4f8"))
+        set_icon(self.replay_btn, "to_start", "accent")
         self.replay_btn.setIconSize(QSize(16, 16))
         self.replay_btn.setToolTip("Replay decision: go to just before this point was presented")
         self.replay_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.action_btn = QPushButton(icon("step_forward", "#3ddc84"), "")
+        self.action_btn = QPushButton("")
+        set_icon(self.action_btn, "step_forward", "play")
         self.action_btn.setIconSize(QSize(14, 14))
         self.action_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         buttons.addWidget(self.replay_btn)

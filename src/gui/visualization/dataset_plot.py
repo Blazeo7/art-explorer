@@ -9,7 +9,7 @@ from PyQt6.QtGui import QBrush, QColor, QPainterPath, QPen
 from PyQt6.QtWidgets import QGraphicsPathItem, QGraphicsRectItem
 
 from gui.models import CategoryView, Dataset, ExecutionView
-from gui.visualization.palette import BACKGROUND, CURRENT, STATE_COLORS, UNPROCESSED, category_color
+from gui.visualization.palette import category_color, qcolor, theme
 
 INSPECT, ADD, REMOVE = "inspect", "add", "remove"
 _HIT_RADIUS_PX = 9.0
@@ -30,7 +30,7 @@ class DatasetPlot(pg.PlotWidget):
     remove_requested = pyqtSignal(int)
 
     def __init__(self, parent=None) -> None:
-        super().__init__(parent=parent, background=BACKGROUND)
+        super().__init__(parent=parent, background=theme().plot_bg)
         item = self.getPlotItem()
         item.showGrid(x=True, y=True, alpha=0.12)
         item.setMenuEnabled(False)
@@ -61,9 +61,6 @@ class DatasetPlot(pg.PlotWidget):
         self._labels: List[pg.TextItem] = []
 
         self._frame = QGraphicsRectItem(QRectF(0.0, 0.0, 1.0, 1.0))  # the unit box, shown in bounded mode
-        frame_pen = QPen(QColor("#3a3a3a"), 1.0)
-        frame_pen.setCosmetic(True)
-        self._frame.setPen(frame_pen)
         self._frame.setZValue(-5)
         self.addItem(self._frame)
 
@@ -71,13 +68,11 @@ class DatasetPlot(pg.PlotWidget):
         self._regions.setZValue(-10)
         self.addItem(self._regions)
 
-        self._unprocessed = pg.ScatterPlotItem(
-            size=9, pen=pg.mkPen(UNPROCESSED, width=1.2), brush=pg.mkBrush(150, 150, 150, 40)
-        )
-        self._processed = pg.ScatterPlotItem(size=10, pen=pg.mkPen(0, 0, 0, 160, width=0.8))
-        self._current = pg.ScatterPlotItem(size=22, pen=pg.mkPen(CURRENT, width=2.5), brush=pg.mkBrush(None))
-        self._selected = pg.ScatterPlotItem(size=26, pen=pg.mkPen("w", width=2), brush=pg.mkBrush(255, 255, 255, 30))
-        self._hover_ring = pg.ScatterPlotItem(size=18, pen=pg.mkPen("w", width=1.5), brush=pg.mkBrush(None))
+        self._unprocessed = pg.ScatterPlotItem(size=9)
+        self._processed = pg.ScatterPlotItem(size=10)
+        self._current = pg.ScatterPlotItem(size=22, brush=pg.mkBrush(None))
+        self._selected = pg.ScatterPlotItem(size=26)
+        self._hover_ring = pg.ScatterPlotItem(size=18, brush=pg.mkBrush(None))
         # × at the centre of every category that holds more than one point
         self._centers = pg.ScatterPlotItem(size=17, symbol="x")
         self._centers.setZValue(12)  # above the points, below the current/selected/hover rings
@@ -87,16 +82,43 @@ class DatasetPlot(pg.PlotWidget):
             scatter.setZValue(z)
             self.addItem(scatter)
 
-        self._hint = pg.TextItem("", color="#9a9a9a", anchor=(0.5, 0.5))
+        self._hint = pg.TextItem("", anchor=(0.5, 0.5))
         self._hint.setZValue(30)
         self._hint.setPos(0.5, 0.5)
         self.addItem(self._hint)
 
+        self._style_items()
         self.scene().sigMouseClicked.connect(self._on_click)
         self.scene().sigMouseMoved.connect(self._on_move)
         self._fit()
 
+    def _style_items(self) -> None:
+        """Colours that do not depend on the data, taken from the active theme."""
+        t = theme()
+        self.setBackground(t.plot_bg)
+        item = self.getPlotItem()
+        for axis in ("left", "bottom"):
+            item.getAxis(axis).setPen(t.axis)
+            item.getAxis(axis).setTextPen(t.axis)
+        frame_pen = QPen(QColor(t.frame), 1.0)
+        frame_pen.setCosmetic(True)
+        self._frame.setPen(frame_pen)
+        self._unprocessed.setPen(pg.mkPen(t.unprocessed, width=1.2))
+        self._unprocessed.setBrush(pg.mkBrush(qcolor(t.unprocessed_fill)))
+        self._processed.setPen(pg.mkPen(qcolor(t.point_outline), width=0.8))
+        self._current.setPen(pg.mkPen(t.current, width=2.5))
+        self._selected.setPen(pg.mkPen(t.selection, width=2))
+        self._selected.setBrush(pg.mkBrush(qcolor(t.selection_fill)))
+        self._hover_ring.setPen(pg.mkPen(t.hover, width=1.5))
+        self._hint.setColor(t.muted)
+
     # ------------------------------------------------------------------ API
+
+    def apply_theme(self) -> None:
+        """Repaint everything in the active theme's colours."""
+        self._brushes.clear()
+        self._style_items()
+        self._redraw()
 
     def set_mode(self, mode: str) -> None:
         self._mode = mode
@@ -263,7 +285,7 @@ class DatasetPlot(pg.PlotWidget):
             self.setToolTip("")
             return
         xs, ys = self._coords()
-        color = STATE_COLORS["rejected"] if self._mode == REMOVE else "#ffffff"
+        color = theme().states["rejected"] if self._mode == REMOVE else theme().hover
         self._hover_ring.setPen(pg.mkPen(color, width=2 if self._mode == REMOVE else 1.5))
         self._hover_ring.setData(x=[xs[index]], y=[ys[index]])
         coords = ", ".join(f"{v:.2f}" for v in ds.data[index][:4])
@@ -308,6 +330,7 @@ class DatasetPlot(pg.PlotWidget):
         ax, ay = self._axes()
         one_d = self._dataset.n_dims == 1
         xs, ys, brushes, pens = [], [], [], []
+        t = theme()
         for cat in view.categories:
             if cat.shape is None or cat.n_points <= 1:  # a lone point is its own centre; the × would hide it
                 continue
@@ -315,8 +338,8 @@ class DatasetPlot(pg.PlotWidget):
             xs.append(float(mid[ax]))
             ys.append(0.0 if one_d else float(mid[ay]))
             color = category_color(view.color_index(cat.id))
-            brushes.append(pg.mkBrush(color.lighter(135)))
-            pens.append(pg.mkPen("#ffffff" if cat.id == view.selected_category else "#000000", width=1.6))
+            brushes.append(pg.mkBrush(color.lighter(t.center_lighter)))
+            pens.append(pg.mkPen(t.selection if cat.id == view.selected_category else t.center_outline, width=1.6))
         self._centers.setData(x=xs, y=ys, brush=brushes, pen=pens)
 
     def _hint_text(self, view: ExecutionView) -> str:
@@ -340,9 +363,10 @@ class DatasetPlot(pg.PlotWidget):
             return
         max_id = max(int(labels.max()), 0)
         table = np.zeros((max_id + 2, 4), dtype=np.ubyte)  # last row = "no category" (transparent)
+        t = theme()
         for cid in range(max_id + 1):
-            color = category_color(view.color_index(cid)).lighter(115)
-            table[cid] = (color.red(), color.green(), color.blue(), 62)
+            color = category_color(view.color_index(cid)).lighter(t.region_lighter)
+            table[cid] = (color.red(), color.green(), color.blue(), t.region_alpha)
         rgba = table[np.where(labels >= 0, labels, max_id + 1)]
         self._regions.setImage(rgba, autoLevels=False)
         x0, x1, y0, y1 = view.region_rect
@@ -392,7 +416,7 @@ class DatasetPlot(pg.PlotWidget):
             outline.setPath(path)
             outline.setPen(self._outline_pen(cat, view))
             fill = category_color(view.color_index(cat.id))
-            fill.setAlpha(0 if view.regions is not None else 22)
+            fill.setAlpha(0 if view.regions is not None else theme().shape_fill_alpha)
             outline.setBrush(QBrush(fill))
             outline.setVisible(True)
             label.setText(f"C{cat.id}")
@@ -402,10 +426,11 @@ class DatasetPlot(pg.PlotWidget):
     @staticmethod
     def _outline_pen(cat: CategoryView, view: ExecutionView) -> QPen:
         state = view.category_states.get(cat.id)
+        states = theme().states
         if cat.id == view.selected_category:
-            pen = QPen(QColor("#ffffff"), 2.6)
-        elif state in STATE_COLORS:
-            pen = QPen(QColor(STATE_COLORS[state]), 2.6)
+            pen = QPen(QColor(theme().selection), 2.6)
+        elif state in states:
+            pen = QPen(QColor(states[state]), 2.6)
             if state != "resonant":
                 pen.setStyle(Qt.PenStyle.DashLine)
         else:

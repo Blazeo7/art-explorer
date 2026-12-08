@@ -8,10 +8,7 @@ from PyQt6.QtGui import QBrush, QColor, QPainter, QPen
 from PyQt6.QtWidgets import QGraphicsEllipseItem, QGraphicsScene, QGraphicsView
 
 from gui.models import ExecutionView
-from gui.visualization.palette import BACKGROUND, STATE_COLORS, category_color
-
-_TEXT = QColor("#cfcfcf")
-_MUTED = QColor("#8a8a8a")
+from gui.visualization.palette import category_color, qcolor, theme
 
 
 def _visible(n: int, cap: int) -> Tuple[List[int], Optional[int]]:
@@ -53,7 +50,7 @@ class NetworkView(QGraphicsView):
         super().__init__(self._scene, parent)
         self._view: Optional[ExecutionView] = None
         self.setRenderHint(QPainter.RenderHint.Antialiasing)
-        self.setBackgroundBrush(QBrush(QColor(BACKGROUND)))
+        self.setBackgroundBrush(QBrush(QColor(theme().plot_bg)))
         self.setFrameShape(QGraphicsView.Shape.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -61,6 +58,10 @@ class NetworkView(QGraphicsView):
 
     def update_view(self, view: ExecutionView) -> None:
         self._view = view
+        self._rebuild()
+
+    def apply_theme(self) -> None:
+        self.setBackgroundBrush(QBrush(QColor(theme().plot_bg)))
         self._rebuild()
 
     def resizeEvent(self, event) -> None:
@@ -87,9 +88,9 @@ class NetworkView(QGraphicsView):
         self._emit_later(None if selected == category_id else category_id)
 
     def _label(self, text: str, x: float, y: float, align_right: bool = False, bold: bool = False,
-               color: QColor = _TEXT, size: int = 9) -> None:
+               color: Optional[QColor] = None, size: int = 9) -> None:
         item = self._scene.addSimpleText(text)
-        item.setBrush(QBrush(color))
+        item.setBrush(QBrush(color if color is not None else QColor(theme().net_text)))
         font = item.font()
         font.setPointSize(size)
         font.setBold(bold)
@@ -101,9 +102,10 @@ class NetworkView(QGraphicsView):
         scene = self._scene
         scene.clear()
         view = self._view
+        t = theme()
         n_in = len(view.input_labels) if view is not None else 0
         if view is None or n_in == 0:
-            self._label("No input", 20, 20, color=_MUTED)
+            self._label("No input", 20, 20, color=QColor(t.muted))
             scene.setSceneRect(scene.itemsBoundingRect().adjusted(-20, -20, 20, 20))
             self._fit()
             return
@@ -136,7 +138,7 @@ class NetworkView(QGraphicsView):
                 continue
             state = view.category_states.get(cat.id)
             if state and selected is None:
-                base = QColor(STATE_COLORS[state])
+                base = QColor(t.states[state])
             else:
                 base = category_color(view.color_index(cat.id))
             emphasis = selected is not None or state is not None
@@ -146,7 +148,7 @@ class NetworkView(QGraphicsView):
                 c.setAlpha(int((60 if emphasis else 18) + (195 if emphasis else 90) * w))
                 scene.addLine(X1 + R, f1_y[i], X2 - R, f2_y[j], QPen(c, 0.6 + (2.4 if emphasis else 1.2) * w))
         if selected is None:
-            faint = QPen(QColor(120, 120, 120, 35), 0.6, Qt.PenStyle.DotLine)
+            faint = QPen(qcolor(t.faint_edge), 0.6, Qt.PenStyle.DotLine)
             for i in f1_idx:
                 scene.addLine(X1 + R, f1_y[i], X2 - R, unc_y, faint)
 
@@ -160,9 +162,9 @@ class NetworkView(QGraphicsView):
             else:
                 brightness = (vec - lo) / (hi - lo) if hi > lo else np.full(n_in, 0.5)
         for i in f1_idx:
-            fill = QColor("#4e7ab0")
+            fill = QColor(t.f1_fill)
             fill.setAlpha(int(40 + 215 * brightness[i]) if brightness is not None else 70)
-            node = scene.addEllipse(X1 - R, f1_y[i] - R, 2 * R, 2 * R, QPen(QColor("#6f8fb8"), 1.2), QBrush(fill))
+            node = scene.addEllipse(X1 - R, f1_y[i] - R, 2 * R, 2 * R, QPen(QColor(t.f1_pen), 1.2), QBrush(fill))
             value = f" = {vec[i]:.2f}" if vec is not None else ""
             node.setToolTip(f"Input node {view.input_labels[i]}{value}\nBrighter = larger value")
             self._label(f"{view.input_labels[i]}{value}", X1 - R - 6, f1_y[i], align_right=True)
@@ -173,11 +175,11 @@ class NetworkView(QGraphicsView):
             cat = cats[j]
             state = view.category_states.get(cat.id)
             if cat.id == selected:
-                pen = QPen(QColor("white"), 3)
-            elif state in STATE_COLORS:
-                pen = QPen(QColor(STATE_COLORS[state]), 3)
+                pen = QPen(QColor(t.selection), 3)
+            elif state in t.states:
+                pen = QPen(QColor(t.states[state]), 3)
             else:
-                pen = QPen(QColor("#202020"), 1.2)
+                pen = QPen(QColor(t.f2_pen), 1.2)
             node = _CategoryNode(X2, f2_y[j], R + 2, cat.id, self._on_node)
             node.setPen(pen)
             fill = category_color(view.color_index(cat.id))
@@ -191,13 +193,13 @@ class NetworkView(QGraphicsView):
             self._label(f"C{cat.id}", X2 + R + 7, f2_y[j], bold=cat.id == selected)
             note = view.category_notes.get(cat.id)
             if note:
-                color = QColor(STATE_COLORS[state]) if state in STATE_COLORS else _MUTED
+                color = QColor(t.states[state]) if state in t.states else QColor(t.muted)
                 self._label(note, X2 + R + 34, f2_y[j], color=color, size=8)
         if f2_gap is not None:
             self._label("⋮", X2 - 3, y_of(f2_slots, f2_gap))
 
         unc = scene.addEllipse(X2 - R - 2, unc_y - R - 2, 2 * (R + 2), 2 * (R + 2),
-                               QPen(QColor("#777777"), 1.5, Qt.PenStyle.DashLine), QBrush(Qt.BrushStyle.NoBrush))
+                               QPen(QColor(t.uncommitted), 1.5, Qt.PenStyle.DashLine), QBrush(Qt.BrushStyle.NoBrush))
         unc.setToolTip("Uncommitted node: becomes a new category when no existing one fits")
 
         scene.setSceneRect(QRectF(0, 0, X2 + 130, TOP + height + 12))

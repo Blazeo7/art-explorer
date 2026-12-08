@@ -4,7 +4,7 @@ from typing import Optional
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QAction, QKeySequence
-from PyQt6.QtWidgets import QHBoxLayout, QMainWindow, QMessageBox, QSplitter, QWidget
+from PyQt6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QMessageBox, QSplitter, QWidget
 
 from gui.controllers.application_controller import ApplicationController
 from gui.dialogs.help_dialog import HelpDialog
@@ -13,7 +13,10 @@ from gui.panels.dataset_panel import DatasetPanel
 from gui.panels.event_log_panel import EventLogPanel
 from gui.panels.network_panel import NetworkPanel
 from gui.panels.parameter_panel import ParameterPanel
+from gui.theme import apply_theme
 from gui.visualization.dataset_plot import ADD, INSPECT, REMOVE
+from gui.visualization.palette import theme
+from gui.widgets.icons import refresh_icons
 
 APP_NAME = "ART Explorer"
 
@@ -115,6 +118,13 @@ class MainWindow(QMainWindow):
         self.act_expand.setCheckable(True)
         plot.addAction(self.act_expand)
 
+        view_menu = bar.addMenu("&View")
+        self.act_light = self._action("&Light theme", lambda checked: self.set_theme("light" if checked else "dark"),
+                                      "T")
+        self.act_light.setCheckable(True)
+        self.act_light.setChecked(theme().name == "light")
+        view_menu.addAction(self.act_light)
+
         help_menu = bar.addMenu("&Help")
         help_menu.addAction(self._action("&How does it work?", self._show_help, "F1"))
         help_menu.addAction(self._action("&About", self._about))
@@ -161,13 +171,28 @@ class MainWindow(QMainWindow):
 
     def _on_view(self, view: ExecutionView) -> None:
         self._view = view
-        for panel in (self.parameter_panel, self.network_panel, self.dataset_panel, self.log_panel):
+        for panel in self._panels():
             panel.update_view(view)
         self.act_play.setEnabled(view.can_play)
         self.act_step.setEnabled(view.can_step)
         self.act_end.setEnabled(view.can_step)
         self.act_back.setEnabled(view.can_back)
         self.act_start.setEnabled(view.can_reset)
+
+    def set_theme(self, name: str) -> None:
+        """Switch the colour theme live: restyle the chrome, repaint icons and plots, re-render the view."""
+        apply_theme(QApplication.instance(), name)
+        self.act_light.blockSignals(True)
+        self.act_light.setChecked(theme().name == "light")
+        self.act_light.blockSignals(False)
+        refresh_icons(self)
+        for panel in self._panels():
+            panel.apply_theme()
+        if self._view is not None:
+            self._on_view(self._view)
+
+    def _panels(self):
+        return self.parameter_panel, self.network_panel, self.dataset_panel, self.log_panel
 
     def _on_expanded(self, expanded: bool) -> None:
         """Enlarged plot: the dataset panel takes the whole right column (the event log is hidden)."""

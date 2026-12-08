@@ -6,15 +6,7 @@ from dataclasses import dataclass
 from typing import Optional, Tuple
 
 from gui.models import ExecutionView, cluster_name
-from gui.visualization.palette import category_hex
-
-STATUS_COLORS = {
-    "waiting": "#9a9a9a",
-    "processing": "#ffd54a",
-    "joined": "#3ddc84",
-    "created": "#c98bdb",
-}
-_MUTED = "#8a8a8a"
+from gui.visualization.palette import category_hex, theme
 
 
 @dataclass(frozen=True)
@@ -32,7 +24,7 @@ class PointSummary:
 
     @property
     def status_html(self) -> str:
-        return f"<span style='color:{STATUS_COLORS[self.status_key]}'>{self.status_text}</span>"
+        return f"<span style='color:{theme().point_status[self.status_key]}'>{self.status_text}</span>"
 
 
 def summarize_point(view: ExecutionView, max_coordinates: int = 6) -> Optional[PointSummary]:
@@ -44,7 +36,7 @@ def summarize_point(view: ExecutionView, max_coordinates: int = 6) -> Optional[P
 
     coords = ", ".join(f"{v:.3f}" for v in ds.data[index][:max_coordinates])
     more = ", …" if ds.n_dims > max_coordinates else ""
-    title = f"Point #{index + 1}  <span style='color:{_MUTED}'>({coords}{more})</span>"
+    title = f"Point #{index + 1}  <span style='color:{theme().muted}'>({coords}{more})</span>"
 
     record = view.selected_record
     events = view.selected_events
@@ -54,7 +46,7 @@ def summarize_point(view: ExecutionView, max_coordinates: int = 6) -> Optional[P
         color = category_hex(view.color_index(category))
         category_html = f"<b style='color:{color}'>{view.category_name(category)}</b>"
     else:
-        category_html = f"<span style='color:{_MUTED}'>none yet</span>"
+        category_html = f"<span style='color:{theme().muted}'>none yet</span>"
 
     match = view.algorithm.match_value(events) if events else None
     match_text = f"{match:.3f}" if match is not None else "–"

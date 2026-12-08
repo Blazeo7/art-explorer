@@ -7,8 +7,10 @@ from typing import Callable, Dict
 
 from PyQt6.QtCore import QPointF, QRectF, Qt
 from PyQt6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
+from PyQt6.QtWidgets import QAbstractButton, QWidget
 
-_DISABLED = "#555555"
+from gui.visualization.palette import theme
+
 _Painter = Callable[[QPainter, QColor], None]
 
 
@@ -225,9 +227,31 @@ def _pixmap(name: str, color: str, size: int) -> QPixmap:
 
 
 @lru_cache(maxsize=None)
-def icon(name: str, color: str = "#e6e6e6", size: int = 24) -> QIcon:
-    """Icon `name` in `color`, with a grey variant for the disabled state."""
+def _icon(name: str, color: str, disabled: str, size: int) -> QIcon:
     result = QIcon()
     result.addPixmap(_pixmap(name, color, size), QIcon.Mode.Normal)
-    result.addPixmap(_pixmap(name, _DISABLED, size), QIcon.Mode.Disabled)
+    result.addPixmap(_pixmap(name, disabled, size), QIcon.Mode.Disabled)
     return result
+
+
+def icon(name: str, role: str = "default", size: int = 24) -> QIcon:
+    """Icon `name` in the active theme's colour for `role`, with a grey variant for the disabled state."""
+    t = theme()
+    return _icon(name, t.icon(role), t.icon("disabled"), size)
+
+
+_ICON_PROPERTY = "themedIcon"
+
+
+def set_icon(button: QAbstractButton, name: str, role: str = "default") -> None:
+    """Give `button` a themed icon that `refresh_icons` repaints when the theme changes."""
+    button.setProperty(_ICON_PROPERTY, (name, role))
+    button.setIcon(icon(name, role))
+
+
+def refresh_icons(root: QWidget) -> None:
+    """Repaint every icon set with `set_icon` below `root` in the active theme's colours."""
+    for button in root.findChildren(QAbstractButton):
+        spec = button.property(_ICON_PROPERTY)
+        if spec:
+            button.setIcon(icon(*spec))

@@ -1,3 +1,4 @@
+from art.algorithms.artmap import ARTMAPEventType, ARTMAPMixin, ARTMAPPhase, artmap
 from art.algorithms.base import BaseART
 from art.algorithms.dual_vigilance import DualVigilanceMixin, DualVigilancePhase, dual_vigilance
 from art.algorithms.events import SearchEventType
@@ -12,6 +13,12 @@ from art.algorithms.variants import (
     DualVigilanceGaussianARTParameters,
     DualVigilanceHypersphereART,
     DualVigilanceHypersphereARTParameters,
+    FuzzyARTMAP,
+    FuzzyARTMAPParameters,
+    GaussianARTMAP,
+    GaussianARTMAPParameters,
+    HypersphereARTMAP,
+    HypersphereARTMAPParameters,
 )
 
 __all__ = [
@@ -38,4 +45,14 @@ __all__ = [
     "DualVigilanceHypersphereARTParameters",
     "DualVigilanceGaussianART",
     "DualVigilanceGaussianARTParameters",
+    "ARTMAPMixin",
+    "ARTMAPPhase",
+    "ARTMAPEventType",
+    "artmap",
+    "FuzzyARTMAP",
+    "FuzzyARTMAPParameters",
+    "HypersphereARTMAP",
+    "HypersphereARTMAPParameters",
+    "GaussianARTMAP",
+    "GaussianARTMAPParameters",
 ]

@@ -22,14 +22,19 @@ def plural(noun: str) -> str:
     return noun + ("es" if noun.endswith(("x", "s")) else "s")
 
 
+def with_article(noun: str) -> str:
+    return ("an " if noun[0] in "aeiou" else "a ") + noun
+
+
 def vigilance_specs(rho: ParameterSpec, noun: str, upper: float, lower: float) -> Tuple[ParameterSpec, ParameterSpec]:
     """The upper and lower vigilance editors, derived from the plain variant's ρ editor."""
     return (
         replace(rho, label="Upper vigilance", symbol="ρ<sub>ub</sub>", default=upper,
-                hint=f"How similar a point must be for a {noun} to learn it. Higher → more, smaller {plural(noun)}."),
+                hint=f"How similar a point must be for {with_article(noun)} to learn it. Higher → more, smaller "
+                     f"{plural(noun)}."),
         replace(rho, key="rho_lb", label="Lower vigilance", symbol="ρ<sub>lb</sub>", default=lower,
                 hint=f"How similar a point must be to join the {noun}'s cluster as a new {noun}. Lower → fewer, "
-                     f"bigger clusters. Never above ρ_ub."),
+                     "bigger clusters. Never above ρ_ub."),
     )
 
 

@@ -204,21 +204,44 @@ class SearchART(BaseART):
         The search without learning: the winner is the category with the highest
         choice value among those whose match reaches the acceptance threshold.
         """
+        return self.classify(inputs, chunk_size)[0]
+
+    def classify(self, inputs: Any, chunk_size: int = 4096) -> tuple[np.ndarray, np.ndarray]:
+        """predict() plus the winner's match value (NaN where no category accepts the input).
+
+        Variants with a second vigilance compare that match with ρ to tell whether
+        the winner would learn the input itself.
+        """
         self._require_parameters()
         x = np.atleast_2d(np.asarray(inputs, dtype=float))
-        result = np.full(x.shape[0], -1, dtype=int)
+        winners = np.full(x.shape[0], -1, dtype=int)
+        match = np.full(x.shape[0], np.nan)
         if not self._state.categories or x.shape[0] == 0:
-            return result
+            return winners, match
         x = self._encode(x)
         self._check_size(x.shape[1])
         threshold = self._acceptance_threshold()
         for start in range(0, x.shape[0], chunk_size):
             block = x[start : start + chunk_size]
-            choice = np.where(self._matches(block) >= threshold, self._choices(block), -np.inf)
+            matches = self._matches(block)
+            choice = np.where(matches >= threshold, self._choices(block), -np.inf)
+            rows = np.arange(len(block))
             best = np.argmax(choice, axis=1)
-            accepted = np.isfinite(choice[np.arange(len(block)), best])
-            result[start : start + chunk_size] = np.where(accepted, best, -1)  # id == position
-        return result
+            accepted = np.isfinite(choice[rows, best])
+            winners[start : start + chunk_size] = np.where(accepted, best, -1)  # id == position
+            match[start : start + chunk_size] = np.where(accepted, matches[rows, best], np.nan)
+        return winners, match
+
+    def evaluate(self, inputs: Any) -> tuple[np.ndarray, np.ndarray]:
+        """(choices, matches) of raw inputs against every category, as the search computes them."""
+        self._require_parameters()
+        x = np.atleast_2d(np.asarray(inputs, dtype=float))
+        n = len(self._state.categories)
+        if n == 0 or x.shape[0] == 0:
+            return np.empty((x.shape[0], n)), np.empty((x.shape[0], n))
+        x = self._encode(x)
+        self._check_size(x.shape[1])
+        return self._choices(x), self._matches(x)
 
     # -------------------------------------------------------------- transitions
 

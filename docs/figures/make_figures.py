@@ -222,3 +222,31 @@ for b in [1.0, 0.5, 0.2, 0.1]:
     ks = [len(train(FuzzyART(dict(rho=0.75, beta=b)), X[o]).categories) for o in ORDERS]
     a = train(FuzzyART(dict(rho=0.75, beta=b)), X)
     print(f"  beta={b}: categories {ks[0]} (median {int(np.median(ks))})  ARI {ari(a.predict(X), Y):.2f}")
+
+# ---------------------------------------------------------------- figure 5: ARI vs vigilance, one panel per algorithm
+lbs = np.round(np.arange(0.50, 0.901, 0.025), 3)
+dv_k, dv_a = sweep(lambda lb: DualVigilanceFuzzyART(dict(rho=0.9, rho_lb=float(lb))), lbs, by_cluster=True,
+                   count=lambda a, lab: len(set(lab)))
+panels = [
+    ("Fuzzy ART (boxes)", rhos, fz_a, BLUE, "vigilance ρ", False),
+    ("Hypersphere ART (circles)", rhos, hs_a, ORANGE, "vigilance ρ", False),
+    ("Gaussian ART (ellipses)", g_rhos, ga_a, AQUA, "vigilance ρ (log scale)", True),
+    ("Dual Vigilance (clusters of boxes)", lbs, dv_a, YELLOW, "lower vigilance ρ_lb  (ρ_ub = 0.9)", False),
+]
+fig, axes = plt.subplots(1, 4, figsize=(14, 3.6), sharey=True)
+for ax, (title, x, values, color, xlabel, logx) in zip(axes, panels):
+    med = band(ax, x, values, color, title)
+    best = int(np.argmax(med))
+    ax.scatter([x[best]], [med[best]], s=40, color=color, edgecolor="white", linewidth=1.5, zorder=4)
+    ax.annotate(f"{med[best]:.2f}", (x[best], med[best]), textcoords="offset points", xytext=(0, 8),
+                ha="center", color=INK, fontsize=10)
+    ax.set(title=title, xlabel=xlabel, ylim=(-0.05, 1.12))
+    if logx:
+        ax.set_xscale("log")
+axes[0].set_ylabel("ARI vs. generating clusters")
+fig.text(0.5, -0.03, f"Default dataset. Line = median, band = min–max over {N_ORDERS} presentation orders; "
+         "the dot marks the best median ARI.", ha="center", color=INK2, fontsize=9)
+fig.tight_layout()
+fig.savefig(OUT / "ari_per_algorithm.png", dpi=200, bbox_inches="tight")
+plt.close(fig)
+print("best median ARI:", {t: round(float(np.median(v, axis=1).max()), 2) for t, _, v, *_ in panels})

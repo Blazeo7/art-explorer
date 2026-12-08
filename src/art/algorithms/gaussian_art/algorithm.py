@@ -18,12 +18,14 @@ GaussianARTEventType = SearchEventType
 
 @dataclass
 class GaussianCategory:
-    """Gaussian ART category: mean μ, standard deviation σ (per dimension), learned-input count n."""
+    """Gaussian ART category: mean μ, standard deviation σ (per dimension), learned-input count n
+    and an optional cluster label."""
 
     id: int
     mean: np.ndarray
     std: np.ndarray
     count: int = 1
+    cluster: Optional[int] = None
 
     def __post_init__(self) -> None:
         self.mean = np.array(self.mean, dtype=float, copy=True)
@@ -92,7 +94,7 @@ class GaussianART(SearchART):
         return np.exp(-0.5 * self._mahalanobis_sq(inputs))
 
     def _new_category(self, new_id: int, x: np.ndarray, cluster: Optional[int]) -> GaussianCategory:
-        return GaussianCategory(new_id, x, np.full(x.shape, self._parameters.gamma), 1)
+        return GaussianCategory(new_id, x, np.full(x.shape, self._parameters.gamma), 1, cluster)
 
     def _creation_data(self, record: GaussianCategory) -> Dict[str, Any]:
         return {"mean": record.mean.tolist(), "std": record.std.tolist(), "count": record.count}
@@ -109,4 +111,4 @@ class GaussianART(SearchART):
         }
 
     def _as_category(self, record: GaussianCategory) -> Category:
-        return Category(record.id, np.concatenate([record.mean, record.std, [record.count]]))
+        return Category(record.id, np.concatenate([record.mean, record.std, [record.count]]), record.cluster)

@@ -82,6 +82,7 @@ class Theme:
     shape_fill_alpha: int
     reach_alpha: int  # dotted lower-vigilance outline of dual vigilance categories
     region_faded_alpha: int  # region cells where a point only passes the lower vigilance
+    ring_fill_alpha: int  # fill of a labeled point not presented yet (a ring in its class colour)
     probe_bg: RGBA           # label of the right-drag probe
 
     # Network view
@@ -193,6 +194,7 @@ DARK = Theme(
     shape_fill_alpha=22,
     reach_alpha=150,
     region_faded_alpha=22,
+    ring_fill_alpha=45,
     probe_bg=(17, 17, 17, 230),
     net_text="#cfcfcf",
     f1_fill="#4e7ab0",
@@ -284,6 +286,7 @@ LIGHT = Theme(
     shape_fill_alpha=18,
     reach_alpha=170,
     region_faded_alpha=16,
+    ring_fill_alpha=55,
     probe_bg=(255, 255, 255, 240),
     net_text="#30363d",
     f1_fill="#3d73c4",

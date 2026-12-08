@@ -87,7 +87,7 @@ class InspectorCard(QFrame):
     def set_point(self, summary: PointSummary) -> None:
         self._point, self._category = summary.index, None
         self.title.setText(summary.title_html)
-        self._set_rows((("Category", summary.category_html), ("Match", summary.match_text),
+        self._set_rows((*summary.class_rows, ("Category", summary.category_html), ("Match", summary.match_text),
                         ("Status", summary.status_html)))
         self.replay_btn.setVisible(True)
         self.replay_btn.setEnabled(summary.can_replay)

@@ -1,4 +1,4 @@
-"""Events emitted by the choice / vigilance / reset search (all SearchART variants).
+"""Events emitted by the choice / vigilance / reset search (every SearchART variant).
 
 The event types and the keys of the shared payloads are the same for every
 variant. WEIGHTS_UPDATED and CATEGORY_CREATED carry variant-specific payloads

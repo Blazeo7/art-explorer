@@ -31,8 +31,31 @@ class _CategoryNode(QGraphicsEllipseItem):
         event.accept()
 
 
+def _map_link(view: ExecutionView) -> Tuple[Optional[int], Optional[str]]:
+    """The category whose class is being checked for the current input, and how it went (a state tone)."""
+    link: Tuple[Optional[int], Optional[str]] = (None, None)
+    for e in view.current_events:
+        t = e.type_name
+        if t == "CATEGORY_SELECTED":
+            link = (None, None)
+        elif t == "LABEL_CHECKED":
+            link = (e.category_id, "resonant" if e.data.get("passed") else "rejected")
+        elif t == "MATCH_TRACKING":
+            link = (e.category_id, "rejected")
+        elif t in ("CLASS_PREDICTED", "CATEGORY_CREATED") and e.category_id is not None:
+            link = (e.category_id, "resonant")
+    return link
+
+
+def _tracked_vigilance(view: ExecutionView) -> Optional[float]:
+    """ρ raised by match tracking for the current input, if it was."""
+    raised = [e.data["vigilance"] for e in view.current_events if e.type_name == "MATCH_TRACKING"]
+    return float(raised[-1]) if raised else None
+
+
 class NetworkView(QGraphicsView):
-    """Input layer (F1) and category layer (F2) with their weighted connections.
+    """Input layer (F1) and category layer (F2) with their weighted connections, plus the map
+    field (one node per class) for supervised algorithms.
 
     Clicking a category node selects it (clicking it again deselects it); with a
     category selected only its connections are drawn.
@@ -42,7 +65,8 @@ class NetworkView(QGraphicsView):
 
     MAX_F1 = 16
     MAX_F2 = 16
-    X1, X2 = 110.0, 330.0
+    X1, X2, X3 = 110.0, 330.0, 590.0
+    MAP_START = 110.0  # map field links start this far right of F2, after the category labels and notes
     RADIUS, DY, TOP = 9.0, 30.0, 46.0
 
     def __init__(self, parent=None) -> None:
@@ -116,7 +140,8 @@ class NetworkView(QGraphicsView):
         f2_idx, f2_gap = _visible(len(cats), self.MAX_F2)
         f1_slots = len(f1_idx) + (1 if f1_gap is not None else 0)
         f2_slots = len(f2_idx) + (1 if f2_gap is not None else 0) + 1
-        height = max(f1_slots, f2_slots, 3) * DY
+        classes = sorted(set(view.dataset.classes) | set(view.class_of.values())) if view.supervised else []
+        height = max(f1_slots, f2_slots, len(classes), 3) * DY
 
         def slot(pos: int, gap: Optional[int]) -> int:
             return pos + (1 if gap is not None and pos >= gap else 0)
@@ -130,6 +155,8 @@ class NetworkView(QGraphicsView):
 
         self._label("Input layer F1", X1, 16, bold=True, align_right=False)
         self._label("Categories F2", X2 - 40, 16, bold=True)
+        if view.supervised:
+            self._draw_map_field(view, classes, f2_idx, f2_y, lambda c: y_of(len(classes), c))
 
         selected = view.selected_category
         for j in f2_idx:
@@ -202,5 +229,44 @@ class NetworkView(QGraphicsView):
                                QPen(QColor(t.uncommitted), 1.5, Qt.PenStyle.DashLine), QBrush(Qt.BrushStyle.NoBrush))
         unc.setToolTip("Uncommitted node: becomes a new category when no existing one fits")
 
-        scene.setSceneRect(QRectF(0, 0, X2 + 130, TOP + height + 12))
+        width = self.X3 + 80 if view.supervised else X2 + 130
+        scene.setSceneRect(QRectF(0, 0, width, TOP + height + 12))
         self._fit()
+
+    def _draw_map_field(self, view: ExecutionView, classes: List[int], f2_idx: List[int], f2_y, class_y) -> None:
+        """Class nodes, each category's link to its class and the class check of the current input."""
+        scene, t, R, X2, X3 = self._scene, theme(), self.RADIUS, self.X2, self.X3
+        self._label("Map field (classes)", X3 - 50, 16, bold=True)
+        cats = list(view.categories)
+        ys = {label: class_y(k) for k, label in enumerate(classes)}
+        link_id, link_tone = _map_link(view)
+        selected = view.selected_category
+        for j in f2_idx:
+            cat = cats[j]
+            label = view.class_of.get(cat.id)
+            if label not in ys or (selected is not None and cat.id != selected):
+                continue
+            if cat.id == link_id:
+                pen = QPen(QColor(t.states[link_tone]), 3.0)
+                if link_tone == "rejected":
+                    pen.setStyle(Qt.PenStyle.DashLine)
+            else:
+                color = category_color(label)
+                color.setAlpha(200 if selected is not None else 90)
+                pen = QPen(color, 1.4)
+            start = X2 + self.MAP_START
+            scene.addLine(start, f2_y[j], X3 - R - 2, ys[label], pen)
+            port = QPen(pen.color(), 1.0)
+            scene.addEllipse(start - 2, f2_y[j] - 2, 4, 4, port, QBrush(pen.color()))
+        target = view.sample_label(view.current_input) if view.current_input is not None else None
+        for label, y in ys.items():
+            ring = QPen(QColor(t.current), 3) if label == target else QPen(QColor(t.f2_pen), 1.2)
+            node = scene.addEllipse(X3 - R - 2, y - R - 2, 2 * (R + 2), 2 * (R + 2), ring,
+                                    QBrush(category_color(label)))
+            n = sum(1 for c in view.class_of.values() if c == label)
+            node.setToolTip(f"Class {label}: {n} categor{'y' if n == 1 else 'ies'} map to it"
+                            + ("\nThe class of the point being processed" if label == target else ""))
+            self._label(f"class {label}", X3 + R + 8, y, bold=label == target)
+        raised = _tracked_vigilance(view)
+        if raised is not None:
+            self._label(f"match tracking: ρ = {raised:.3f}", X2 - 40, 32, color=QColor(t.states["rejected"]), size=8)

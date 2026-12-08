@@ -7,43 +7,37 @@ from typing import Any, Dict, List, Optional
 
 import numpy as np
 
-from art.algorithms.gaussian_art.parameters import GaussianARTParameters
-from art.algorithms.search_art import SearchART, SearchEventType, SearchPhase, SearchState
-from art.core.category import Category
+from art.algorithms.search import SearchART
 from art.core.gaussian import gaussian_update
 
-GaussianARTPhase = SearchPhase
-GaussianARTEventType = SearchEventType
+
+@dataclass(frozen=True)
+class GaussianARTParameters:
+    rho: float = 0.01    # vigilance, in [0, 1]; minimum unnormalised likelihood to accept
+    gamma: float = 0.1   # initial standard deviation of a new category, > 0
+
+    def __post_init__(self) -> None:
+        if not 0.0 <= self.rho <= 1.0:
+            raise ValueError(f"rho must be in [0, 1], got {self.rho}")
+        if not self.gamma > 0.0:
+            raise ValueError(f"gamma must be > 0, got {self.gamma}")
 
 
 @dataclass
 class GaussianCategory:
-    """Gaussian ART category: mean μ, standard deviation σ (per dimension), learned-input count n
-    and an optional cluster label."""
+    """Gaussian ART category: mean μ, standard deviation σ (per dimension) and learned-input count n."""
 
     id: int
     mean: np.ndarray
     std: np.ndarray
     count: int = 1
     cluster: Optional[int] = None
+    label: Optional[int] = None
 
     def __post_init__(self) -> None:
         self.mean = np.array(self.mean, dtype=float, copy=True)
         self.std = np.array(self.std, dtype=float, copy=True)
         self.count = int(self.count)
-
-
-@dataclass
-class GaussianARTState(SearchState):
-    """Categories are `GaussianCategory`s on the raw input."""
-
-    @property
-    def gaussians(self) -> List[GaussianCategory]:
-        return self.categories
-
-    @gaussians.setter
-    def gaussians(self, value: List[GaussianCategory]) -> None:
-        self.categories = value
 
 
 class GaussianART(SearchART):
@@ -63,11 +57,10 @@ class GaussianART(SearchART):
     """
 
     parameters_class = GaussianARTParameters
-    state_class = GaussianARTState
 
     @property
     def gaussians(self) -> List[GaussianCategory]:
-        return copy.deepcopy(self._state.gaussians)
+        return copy.deepcopy(self._state.categories)
 
     # ------------------------------------------------------------------ hooks
 
@@ -76,14 +69,14 @@ class GaussianART(SearchART):
 
     def _mahalanobis_sq(self, inputs: np.ndarray) -> np.ndarray:
         """q_j for every input and category."""
-        gaussians = self._state.gaussians
+        gaussians = self._state.categories
         means = np.stack([g.mean for g in gaussians])
         stds = np.stack([g.std for g in gaussians])
         z = (inputs[:, None, :] - means[None, :, :]) / stds[None, :, :]
         return np.sum(z * z, axis=2)
 
     def _choices(self, inputs: np.ndarray) -> np.ndarray:
-        gaussians = self._state.gaussians
+        gaussians = self._state.categories
         total = sum(g.count for g in gaussians)
         half_log_2pi = 0.5 * inputs.shape[1] * math.log(2.0 * math.pi)
         log_norm = np.array([float(np.sum(np.log(g.std))) + half_log_2pi for g in gaussians])
@@ -93,8 +86,8 @@ class GaussianART(SearchART):
     def _matches(self, inputs: np.ndarray) -> np.ndarray:
         return np.exp(-0.5 * self._mahalanobis_sq(inputs))
 
-    def _new_category(self, new_id: int, x: np.ndarray, cluster: Optional[int]) -> GaussianCategory:
-        return GaussianCategory(new_id, x, np.full(x.shape, self._parameters.gamma), 1, cluster)
+    def _new_category(self, new_id: int, x: np.ndarray) -> GaussianCategory:
+        return GaussianCategory(new_id, x, np.full(x.shape, self._parameters.gamma), 1)
 
     def _creation_data(self, record: GaussianCategory) -> Dict[str, Any]:
         return {"mean": record.mean.tolist(), "std": record.std.tolist(), "count": record.count}
@@ -110,5 +103,5 @@ class GaussianART(SearchART):
             "count": record.count,
         }
 
-    def _as_category(self, record: GaussianCategory) -> Category:
-        return Category(record.id, np.concatenate([record.mean, record.std, [record.count]]), record.cluster)
+    def _weight(self, record: GaussianCategory) -> np.ndarray:
+        return np.concatenate([record.mean, record.std, [record.count]])

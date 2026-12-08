@@ -7,14 +7,19 @@ from gui.algorithms.base import AlgorithmAdapter
 _USAGE_HTML = """
 <h3>Using the explorer</h3>
 <ul>
-<li><b>Fuzzy / Hypersphere / Gaussian</b> tabs pick the algorithm; the <b>Dual vigilance</b> switch adds the
-lower vigilance ρ<sub>lb</sub> that chains categories into clusters.</li>
+<li><b>Fuzzy / Hypersphere / Gaussian</b> tabs pick the kind of category; <b>ART / Dual / ARTMAP</b> pick the
+mode. <i>Dual</i> adds the lower vigilance ρ<sub>lb</sub> that chains categories into clusters; <i>ARTMAP</i>
+learns from the points' classes.</li>
+<li><b>Generate</b> makes blobs, two moons, rings or a checkerboard; every point gets a class. In ARTMAP mode
+the <b>Add</b> tool shows class chips: pick the class of new points, or <b>?</b> for a test point that is
+only classified.</li>
 <li><b>Play / Step</b> presents the points one by one (speed ×1 – ×16). Each step is one stage of the
 algorithm, shown in the <i>Network</i> panel.</li>
 <li><b>Add / Remove</b> tools let you edit the data by clicking on the plot, even mid-run.</li>
 <li>An <b>×</b> marks the centre of each category that holds more than one point.</li>
 <li><b>Regions</b> colours the plane by the category a new point would join there. With dual vigilance the
-fainter shade is where a point would only start a new category in that cluster.</li>
+fainter shade is where a point would only start a new category in that cluster; with ARTMAP the colours are
+the predicted classes and the fainter shade is where a point would fail the baseline match test.</li>
 <li><b>Right-drag</b> from a category: an arrow follows the cursor and shows that category's choice T and match M
 at the cursor, and whether it would learn the point there.</li>
 <li><b>History</b> slider and the event log let you travel to any recorded step.</li>

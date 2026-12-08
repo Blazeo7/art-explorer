@@ -1,4 +1,0 @@
-from art.algorithms.dual_vigilance_hypersphere_art.algorithm import DualVigilanceHypersphereART
-from art.algorithms.dual_vigilance_hypersphere_art.parameters import DualVigilanceHypersphereARTParameters
-
-__all__ = ["DualVigilanceHypersphereART", "DualVigilanceHypersphereARTParameters"]

@@ -10,10 +10,14 @@ dependencies = [
     "numpy",
     "PyQt6",
     "pyqtgraph",
+    "PyYAML",
 ]
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"gui.algorithms" = ["catalog.yaml"]
 
 [project.optional-dependencies]
 dev = ["pytest"]

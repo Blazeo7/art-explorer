@@ -3,12 +3,7 @@ import math
 import numpy as np
 import pytest
 
-from art.algorithms.hypersphere_art import (
-    HypersphereART,
-    HypersphereARTEventType as T,
-    HypersphereARTParameters,
-    HypersphereARTPhase,
-)
+from art.algorithms import HypersphereART, HypersphereARTParameters, SearchEventType as T, SearchPhase
 from art.core.hypersphere import hypersphere_choice, hypersphere_match, hypersphere_update
 from art.execution import ExecutionEngine, ExecutionStatus
 
@@ -111,7 +106,7 @@ class TestTransitions:
             T.CATEGORY_CREATED,
         ]
         assert len(alg.spheres) == 2
-        assert alg.phase == HypersphereARTPhase.FINISHED.value
+        assert alg.phase == SearchPhase.FINISHED.value
 
     def test_slow_learning(self):
         a = HypersphereART(HypersphereARTParameters(beta=0.5, rho=0.5, r_bar=1.0))

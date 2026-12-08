@@ -1,8 +1,13 @@
 from __future__ import annotations
 
+from typing import Any, Optional
+
+import numpy as np
+
 from art.algorithms.dual_vigilance_gaussian_art import DualVigilanceGaussianART, DualVigilanceGaussianARTParameters
 from gui.algorithms import dual_vigilance as dv
-from gui.algorithms.gaussian_art import GaussianARTAdapter
+from gui.algorithms.gaussian_art import GaussianARTAdapter, vigilance_scale
+from gui.models import CategoryShape
 
 _GAUSSIAN = {spec.key: spec for spec in GaussianARTAdapter.parameters}
 
@@ -24,7 +29,14 @@ class DualVigilanceGaussianARTAdapter(dv.DualVigilanceAdapterMixin, GaussianARTA
         name, "the dual vigilance scheme of Brito da Silva, Elnabarawy &amp; Wunsch, 2019", "Gaussian ART",
         "ellipse",
         "<p>The match value is the likelihood exp(−½·distance²), with the distance measured in standard "
-        "deviations. Each <b>ellipse</b> drawn is the area where the upper test (ρ_ub) passes. The area where "
-        "only the lower test passes is wider, and a point there starts a new ellipse in the same cluster. "
-        "Turn on <i>Regions</i> to see how far each cluster reaches.</p>",
+        "deviations. Each <b>ellipse</b> drawn is the area where the upper test (ρ_ub) passes; the wider "
+        "<b>dotted ellipse</b> around it is where the lower test (ρ_lb) passes. A point between the two starts a new "
+        "ellipse in the same cluster. Turn on <i>Regions</i> to see how far each cluster reaches.</p>",
     )
+
+    def reach_shape(self, weight: np.ndarray, n_dims: int, parameters: Any) -> Optional[CategoryShape]:
+        # exp(−½ q) ≥ ρ_lb  ⇔  q ≤ −2 ln ρ_lb: the category's ellipse scaled to the lower vigilance
+        if parameters is None or len(weight) != 2 * n_dims + 1:
+            return None
+        mean, std = weight[:n_dims], weight[n_dims : 2 * n_dims]
+        return CategoryShape.ellipse(mean, std * vigilance_scale(parameters.rho_lb))

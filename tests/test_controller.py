@@ -447,3 +447,48 @@ def test_region_map_follows_the_visible_area(controller):
     controller.set_region_view(-5.0, 5.0, -5.0, 5.0)
     assert controller.view().region_rect == (-5.0, 5.0, -5.0, 5.0)
     assert controller.view().regions.shape == (160, 160)
+
+
+@pytest.mark.parametrize("key, kind", [("dual_vigilance_hypersphere_art", "sphere"),
+                                       ("dual_vigilance_gaussian_art", "ellipse")])
+def test_lower_vigilance_reach_is_drawn(app, key, kind):
+    from gui.main_window import MainWindow
+
+    controller = ApplicationController()
+    window = MainWindow(controller)
+    controller.set_dataset(Dataset(np.array([[0.2, 0.2], [0.35, 0.2], [0.9, 0.9]]), "dv"))
+    controller.set_algorithm(key)
+    assert controller.set_parameters(DUAL_VIGILANCE[key][0])
+    controller.run_to_end()
+    view = controller.view()
+    assert all(c.reach is not None and c.reach.kind == kind for c in view.categories)
+    for c in view.categories:  # the reach surrounds the region where the category itself learns
+        assert np.all(c.reach.lower <= c.shape.lower + 1e-12) and np.all(c.reach.upper >= c.shape.upper - 1e-12)
+    # point 1 joined C0's cluster without passing ρ_ub: it lies inside C0's reach
+    assert view.categories[0].reach.contains(view.dataset.data[1], [0, 1])
+    reaches = [item for item in window.dataset_panel.plot._reaches if item.isVisible()]
+    assert len(reaches) == len(view.categories)
+    window.close()
+
+
+@pytest.mark.parametrize("key", ["fuzzy_art", "dual_vigilance_fuzzy_art", "hypersphere_art", "gaussian_art"])
+def test_no_reach_without_a_simple_shape(controller, key):
+    controller.set_algorithm(key)
+    controller.run_to_end()
+    assert all(c.reach is None for c in controller.view().categories)
+
+
+def test_choice_parameter_slider_is_logarithmic(app):
+    from gui.panels.parameter_panel import _FloatEditor
+
+    spec = next(p for p in FuzzyARTAdapter.parameters if p.key == "alpha")
+    assert (spec.minimum, spec.maximum, spec.log) == (0.0001, 1000.0, True)
+    committed = []
+    editor = _FloatEditor(spec, lambda: committed.append(editor.value()))
+    span = editor.slider.maximum() - editor.slider.minimum()
+    editor.slider.setValue(editor.slider.minimum() + span * 4 // 7)  # four of seven decades up: α = 1
+    assert committed == [1.0] and editor.spin.value() == 1.0
+    editor.set_value(0.001)
+    assert editor.slider.value() == span // 7
+    editor.set_value(1000.0)
+    assert editor.slider.value() == editor.slider.maximum()

@@ -14,6 +14,7 @@ from gui.models import CategoryShape
 class HypersphereARTAdapter(SearchARTAdapter):
     key = "hypersphere_art"
     family = "Hypersphere ART"
+    icon = "circle"
     name = "Hypersphere ART"
     region_noun = "circle"
     algorithm_class = HypersphereART

@@ -13,7 +13,7 @@
 \usepackage{microtype}
 \usepackage[hidelinks]{hyperref}
 
-\graphicspath{{./}{screenshots/}}
+\graphicspath{{./}{screenshots/}{figures/}}
 \setlist{itemsep=1pt,topsep=3pt}
 \newcommand{\code}[1]{\texttt{#1}}
 \newcommand{\norm}[1]{\lvert #1 \rvert}
@@ -198,24 +198,163 @@ rebuilt and re-run up to the same number of processed points, so the history alw
 current parameters.
 
 % ---------------------------------------------------------------- 4
-\section{User manual}
+\section{Verification}
 
-\subsection*{Installation, running and tests}
-Requirements: Linux with Python 3.10 or newer. There is nothing to compile. Three scripts in the
-project root do all the work:
-\begin{verbatim}
-./install.sh   # create the virtualenv env/ and install the dependencies
-./run.sh       # start the application
-./test.sh      # run the tests headless (arguments go to pytest)
-\end{verbatim}
-\code{install.sh} downloads the packages from PyPI. If a \code{wheels/} directory is next to the
-script, it installs from there and needs no network. On other systems the manual way works too:
-\mbox{\code{python -m venv env}}, activate it, \code{pip install -e '.[dev]'} and
-\code{python -m gui.main}.
+Correctness is checked by an automated test suite of 172 \code{pytest} tests that run headless in
+under a second. The tests that concern the algorithms fall into four groups:
+\begin{itemize}
+  \item \textbf{Hand-checkable transitions.} Small inputs whose result can be computed on paper:
+        the first input creates a category $w = I$; an identical input resonates; a dissimilar one is
+        reset and creates a new category; fast learning gives $w = I \wedge w$ and slow learning the
+        $\beta$-weighted mix; the category with the highest choice is selected. Each test also checks
+        the exact sequence of event types, i.e.\ the phases the search passed through.
+  \item \textbf{Invariants from the papers.} A Hypersphere radius never exceeds
+        $\bar R(1-\rho)$, fast learning yields the smallest sphere enclosing the old sphere and the
+        input, and a point inside a sphere changes nothing. The Gaussian update equals the running mean
+        and standard deviation, and the prior makes a larger category win.
+  \item \textbf{Consistency between implementations.} For every variant, the vectorised
+        \code{predict} returns the same category as the step-by-step search run on a copy of the
+        network. Dual Vigilance Fuzzy ART with $\rho_{lb} = \rho_{ub}$ produces the same event
+        sequence and the same number of clusters as Fuzzy ART.
+  \item \textbf{Execution engine.} The engine is tested with a stub algorithm, so it does not rely on
+        any ART variant. Stepping back restores the weights exactly, replaying after a step back
+        reproduces the same events, recorded snapshots are not affected by later steps, and removing a
+        sample rewinds only the history that depends on it.
+\end{itemize}
+The choice and match values displayed in the application can be recomputed by hand from
+Table~\ref{tab:variants}. The implementation was \emph{not} compared with an independent reference
+implementation (see Section~\ref{sec:limits}).
 
-\subsection*{Controlling the application}
-The application starts with three generated clusters and Fuzzy ART selected.
-Figure~\ref{fig:screen} shows the main parts of the window.
+% ---------------------------------------------------------------- 5
+\section{Experiments}
+\label{sec:experiments}
+
+The experiments show how the parameters shape the categories. All of them use the application's
+default dataset: three Gaussian blobs of 20 points each ($\sigma = 0.05$, seed~1) in the unit
+square. Because ART learns online, the result depends on the order in which the points are
+presented. Every setting is therefore run on 20 orders: the default one and 19 random
+permutations. Each run is one pass over the data. The agreement of the final network with the
+generating blobs is measured by the adjusted Rand index (ARI; 1 = identical partition, 0 = chance
+level), with each point labelled by \code{predict} on the final network (for Dual Vigilance, by
+the cluster of the predicted box). The script that produces all numbers and figures is
+\code{docs/figures/make\_figures.py}.
+
+\paragraph{Vigilance.} Figure~\ref{fig:sweep} shows the main result. Raising $\rho$ makes the
+categories smaller and more numerous, as the bound on the category size predicts: after fast
+learning a Fuzzy ART box has size at most $M(1-\rho)$ and a hypersphere radius at most
+$\bar R(1-\rho)$. Too low a vigilance merges the blobs (ARI~0), too high a vigilance splits them
+into fragments. In between, Hypersphere ART recovers the blobs almost exactly over a wide range
+($\rho \approx 0.68$--$0.78$, ARI~0.95), while Fuzzy ART peaks lower and later. The correct
+\emph{number} of categories does not imply correct categories: at $\rho = 0.6$ Fuzzy ART creates
+three boxes, but two of them span two blobs, because a box grows greedily towards the first points
+it sees (Figure~\ref{fig:boxes}, left).
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\textwidth]{vigilance_sweep.png}
+  \caption{Effect of the vigilance $\rho$ on the number of categories (left, log scale) and on
+  the agreement with the generating blobs (right). Line = median, band = minimum to maximum over 20
+  presentation orders.}
+  \label{fig:sweep}
+\end{figure}
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\textwidth]{vigilance_boxes.png}
+  \caption{Fuzzy ART boxes after one pass in the default order. The point colour is the generating
+  blob.}
+  \label{fig:boxes}
+\end{figure}
+
+\paragraph{Order of presentation.} The bands in Figure~\ref{fig:sweep} are widest at middle
+vigilance values, where the order decides which points seed the categories.
+Table~\ref{tab:variants-results} compares the variants with their default parameters. Hypersphere
+ART is the least sensitive to the order on this data; Fuzzy ART creates between 3 and 6 boxes
+depending on the order.
+
+\begin{table}[ht]
+\centering
+\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Variant (parameters)} & \textbf{Categories} & \textbf{Clusters} & \textbf{ARI} \\
+ & min / med. / max & min / med. / max & default / mean / min \\
+\midrule
+Fuzzy ART ($\rho = 0.75$) & 3 / 4 / 6 & = categories & 0.52 / 0.60 / 0.37 \\
+Dual Vigilance ($\rho_{ub}, \rho_{lb} = 0.9, 0.85$) & 13 / 16 / 22 & 2 / 3 / 4 & 1.00 / 0.79 / 0.56 \\
+Hypersphere ART ($\rho = 0.75$) & 3 / 3 / 4 & = categories & 0.95 / 0.93 / 0.56 \\
+Gaussian ART ($\rho = 0.01, \gamma = 0.1$) & 2 / 3 / 5 & = categories & 0.95 / 0.80 / 0.47 \\
+\bottomrule
+\end{tabular}
+\caption{All variants on the default dataset over 20 presentation orders (``default'' = default order; $\alpha = 0.001$,
+$\beta = 1$ where applicable).}
+\label{tab:variants-results}
+\end{table}
+
+\paragraph{Shape of a category.} Round blobs are better described by circles and Gaussians than
+by axis-aligned boxes, which is why Hypersphere and Gaussian ART reach a higher ARI than Fuzzy ART.
+Dual Vigilance Fuzzy ART compensates for the box shape differently: the upper vigilance keeps the
+boxes small and the lower vigilance joins neighbouring boxes into one cluster
+(Figure~\ref{fig:dual}). With $\rho_{ub} = 0.9$, lowering $\rho_{lb}$ gives 11, 3, 2 and 1
+clusters for $\rho_{lb} = 0.9$, $0.85$, $0.8$ and $0.75$, so $\rho_{lb}$ is the critical parameter.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.75\textwidth]{dual_vigilance.png}
+  \caption{Fuzzy ART and Dual Vigilance Fuzzy ART with the same upper vigilance, default order.}
+  \label{fig:dual}
+\end{figure}
+
+\paragraph{Learning rate.} With slow learning, boxes grow towards a new point only by the fraction
+$\beta$, so they stay smaller, fewer inputs are reset, and fewer categories are created: Fuzzy ART
+with $\rho = 0.75$ creates 4, 3, 3 and 2 boxes for $\beta = 1$, $0.5$, $0.2$ and $0.1$ (default
+order), with ARI 0.52--0.56.
+
+\paragraph{What can and cannot be concluded.} The experiments illustrate the expected qualitative
+behaviour: vigilance controls granularity, the result depends on the order of presentation, and the
+shape of a category matters. They are not a benchmark: there is one small, synthetic,
+two-dimensional dataset with well-separated round clusters, one pass of learning, and the parameters
+were not tuned on separate data.
+
+% ---------------------------------------------------------------- 6
+\section{Limitations}
+\label{sec:limits}
+
+\begin{itemize}
+  \item \textbf{Unsupervised only.} The project covers clustering. A supervised variant (Fuzzy
+        ARTMAP) is not implemented, so classification accuracy is not evaluated. It would need class
+        labels in the dataset and a \emph{match tracking} step: when the resonating category predicts
+        a wrong label, the vigilance is raised just above its match value and the search continues.
+        In this architecture it is one more phase in a Fuzzy ART subclass, in the same way as Dual
+        Vigilance.
+  \item \textbf{No independent reference.} The results were checked by tests and by hand, not
+        against another implementation or a published worked example.
+  \item \textbf{Hypersphere radial extent.} The automatic $\bar R = \sqrt{M}/2$ assumes data in the
+        unit hypercube. In unbounded mode $\bar R$ must be set by the user to at least half the
+        diameter of the data; otherwise distant inputs get a negative match and are always rejected.
+  \item \textbf{Gaussian standard deviation.} $\sigma$ has no lower bound. A category that learns
+        many almost identical points becomes very narrow, and its choice value grows with
+        $-\log \sigma$.
+  \item \textbf{Dual Vigilance prediction.} For a point whose best match lies between $\rho_{lb}$
+        and $\rho_{ub}$, \code{predict} returns the candidate box, while learning would create a new
+        box in the same cluster. The cluster, which the region map shows, is the same.
+  \item \textbf{Scale.} The history stores a full copy of the state after every step, so memory
+        grows with steps $\times$ categories. This is fine for hundreds of points, not for large
+        datasets. The visualisation is limited to two dimensions; the algorithms are not.
+\end{itemize}
+
+% ---------------------------------------------------------------- 7
+\section{Using the application}
+
+Installation, running and the full list of controls are described in the \code{README}. In short,
+\code{./install.sh} creates a virtual environment, \code{./run.sh} starts the application and
+\code{./test.sh} runs the tests. The application starts with the default dataset and Fuzzy ART
+(Figure~\ref{fig:screen}). The run is controlled by the play, step and step-back buttons, and the
+parameters on the left apply immediately. Clicking a point or a category opens an inspector with
+\emph{Show decision} (jump to the step that assigned the point) and \emph{Replay} (jump to just before
+the point was presented and step through its search). Points can be added or removed with the mouse
+during a run, and the \emph{Regions} toggle colours the plane by the category each location would
+join.
 
 \begin{figure}[ht]
   \centering
@@ -224,82 +363,29 @@ Figure~\ref{fig:screen} shows the main parts of the window.
   \label{fig:screen}
 \end{figure}
 
-\subsection*{Inspecting points and categories}
-In \emph{Inspect} mode, a click on the plot opens a small card in its top-right corner
-(Figure~\ref{fig:inspect}). For a \textbf{point} it shows the category the point joined, its match
-value and its status (for example ``Joined category C0 at step 102''). For a \textbf{category} it
-shows the number of points, the centre and the shape (box ranges, radius, or mean and spread).
-
-\begin{figure}[ht]
-  \centering
-  \includegraphics[width=0.49\textwidth]{inspect-point.png}\hfill
-  \includegraphics[width=0.49\textwidth]{inspect-category.png}
-  \caption{Inspector card for a selected point (left) and a selected category (right).}
-  \label{fig:inspect}
-\end{figure}
-
-The card has buttons that move in the history, so you can see \emph{why} a point ended up where it
-is:
-\begin{itemize}
-  \item \textbf{Show decision} jumps to the step where the point was assigned to its category. If
-        the simulation has not reached this point yet, it runs forward until the point is decided
-        (the button then says \emph{Run until decided}). The network view and the event log then
-        show the choice and match values of this decision.
-  \item \textbf{Replay} (the $\vert\!\!\blacktriangleleft$ button) jumps to the moment just
-        \emph{before} the point was presented. From there you can press the step button ($\blacktriangleright\!\!\vert$) and walk
-        through the whole search for this point phase by phase: compare, pick the best category,
-        match test, reset of categories that are not similar enough, and finally resonance and
-        learning (or creation of a new category).
-  \item \textbf{Show creation} (for a category) jumps to the step that created the category.
-\end{itemize}
-You can also jump in the history directly: click any step in the event log, or move the
-\emph{History} slider below the plot. Jumping back never deletes anything. The later steps stay
-recorded, and stepping forward replays them. Only a change of parameters or data replaces the
-history: the run is then computed again up to the same point.
-
-\subsection*{Other functions}
-\noindent Some functions are not visible at first sight:
-\begin{itemize}
-  \item \textbf{Editing data during a run.} In \emph{Add} or \emph{Remove} mode, a click adds or
-        deletes a point, also in the middle of a run. If a learned point is removed, the network
-        learns the earlier points again without it.
-  \item \textbf{Regions.} The plane is coloured by the category that each location would join.
-        This shows the decision regions, not only the category shapes.
-  \item \textbf{Unbounded.} Uses raw coordinates outside $[0,1]$. Without it, data must lie in the
-        unit square.
-  \item \textbf{Network view.} Clicking a category in the F2 layer shows only its connections.
-  \item \textbf{Help.} The \code{?} button explains the selected algorithm, and \emph{Restore
-        defaults} resets the parameters. The enlarge button (F) hides the event log to give the
-        plot more space.
-\end{itemize}
-
-\begin{table}[ht]
-\centering
-\small
-\begin{tabular}{@{}ll@{\qquad}ll@{}}
-\toprule
-\textbf{Key} & \textbf{Action} & \textbf{Key} & \textbf{Action} \\
-\midrule
-Space & play / pause & 1 / 2 / 3 & inspect / add / remove points \\
-$\rightarrow$ / $\leftarrow$ & step forward / back & R & show category regions \\
-Home / End & back to start / run to the end & U & unbounded coordinates \\
-Ctrl+O / Ctrl+G & load / generate dataset & F & enlarge the plot \\
-Ctrl+Q & quit & F1 & help \\
-\bottomrule
-\end{tabular}
-\caption{Keyboard shortcuts.}
-\label{tab:keys}
-\end{table}
-
-% ---------------------------------------------------------------- 5
+% ---------------------------------------------------------------- 8
 \section{Conclusion}
 
 The application implements four ART variants as step-by-step state machines with a full,
 non-destructive history. Each phase transition is visualised and explained in plain language, so
-the user can watch the search cycle and the effect of vigilance on the categories. Thanks to the
-algorithm-independent engine and the adapter layer, other variants can be added without changing
-the rest of the application. A supervised variant such as Fuzzy ARTMAP would also need labels in
-the dataset.
+the user can watch the search cycle and the effect of vigilance on the categories. The experiments
+confirm the expected behaviour on the default dataset: vigilance trades the number of categories
+against their size, the result of one online pass depends on the order of the inputs, and a category
+shape that fits the data (circle, Gaussian, or a cluster of boxes) recovers the generating blobs
+better than a single box. Thanks to the algorithm-independent engine and the adapter layer, other
+variants can be added without changing the rest of the application. The natural next step is Fuzzy
+ARTMAP, which would turn the demonstrator into a classifier.
+
+% ---------------------------------------------------------------- 9
+\section{Use of generative AI}
+
+% TODO: check that this matches what you actually did, and name the tools you used.
+The ART algorithms (\code{art.core}, \code{art.algorithms}) and the execution engine
+(\code{art.execution}) were designed and implemented by the author. The graphical user interface
+(\code{gui} package) was largely generated with an AI coding assistant (Claude) and then
+reviewed, tested and integrated by the author. An AI assistant also helped to write the experiment
+script (\code{docs/figures/make\_figures.py}) and to draft parts of this report; all numbers come from
+running that script on the author's implementation.
 
 % ---------------------------------------------------------------- references
 \begin{thebibliography}{4}

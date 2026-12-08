@@ -21,10 +21,10 @@ class PhaseStrip(QWidget):
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
     def sizeHint(self) -> QSize:
-        return QSize(320, 26)
+        return QSize(320, 30)
 
     def minimumSizeHint(self) -> QSize:
-        return QSize(160, 26)
+        return QSize(160, 30)
 
     def set_phases(self, phases: Sequence[PhaseSpec]) -> None:
         if tuple(phases) != tuple(self._phases):
@@ -64,7 +64,7 @@ class PhaseStrip(QWidget):
             else:
                 painter.setPen(QPen(QColor(t.phase_idle_border), 1))
                 painter.setBrush(QColor(t.phase_idle_bg))
-            painter.drawRoundedRect(rect, 6, 6)
+            painter.drawRoundedRect(rect, rect.height() / 2, rect.height() / 2)
             painter.setPen(tone if lit else QColor(t.phase_idle_fg))
             text = metrics.elidedText(phase.label, Qt.TextElideMode.ElideRight, int(rect.width() - 4))
             painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, text)

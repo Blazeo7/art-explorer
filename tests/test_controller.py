@@ -311,7 +311,8 @@ def test_inspector_card_shows_point_or_category(app):
     controller.select_category(1)
     assert controller.view().selected_sample is None, "one thing is inspected at a time"
     assert "C1" in card.title.text() and not card.replay_btn.isVisible()
-    assert card.action_btn.text() == "Show creation" and card.action_btn.isEnabled()
+    assert "Show creation" in card.action_btn.toolTip() and card.action_btn.isEnabled()
+    assert not card.decide_btn.isVisible()
     card.close_requested.emit()
     view = controller.view()
     assert view.selected_sample is None and view.selected_category is None and card.isHidden()
@@ -555,3 +556,96 @@ def test_regions_fade_where_a_point_only_joins_the_cluster(controller):
     controller.set_algorithm("hypersphere_art")
     view = controller.view()
     assert view.region_learns[view.regions >= 0].all(), "plain variants always learn where they accept"
+
+
+def test_algorithm_tabs_and_dual_vigilance_switch(app):
+    from gui.main_window import MainWindow
+
+    controller = ApplicationController()
+    window = MainWindow(controller)
+    panel = window.parameter_panel
+    assert list(panel.tabs.buttons) == ["Fuzzy ART", "Hypersphere ART", "Gaussian ART"]
+    assert panel.tabs.current() == "Fuzzy ART" and not panel.dual_switch.isChecked()
+    panel.dual_switch.click()
+    assert controller.view().algorithm.key == "dual_vigilance_fuzzy_art"
+    assert "rho_lb" in panel.form.values()
+    panel.tabs.buttons["Gaussian ART"].click()
+    assert controller.view().algorithm.key == "dual_vigilance_gaussian_art", "the tab keeps dual vigilance on"
+    assert panel.dual_switch.isChecked() and panel.tabs.current() == "Gaussian ART"
+    panel.dual_switch.click()
+    assert controller.view().algorithm.key == "gaussian_art" and "rho_lb" not in panel.form.values()
+    window.close()
+
+
+def test_speed_chips_set_the_delay(app):
+    from gui.main_window import MainWindow
+    from gui.widgets.execution_bar import speed_delay
+
+    controller = ApplicationController()
+    window = MainWindow(controller)
+    bar = window.dataset_panel.execution
+    delays = []
+    bar.delay_changed.connect(delays.append)
+    bar.speed_buttons[16].click()
+    assert bar.speed == 16 and delays == [speed_delay(16)] and controller._timer.interval() == speed_delay(16)
+    assert speed_delay(1) == 2 * speed_delay(2)
+    window.close()
+
+
+def test_theme_button_switches_theme(app):
+    from gui.main_window import MainWindow
+    from gui.visualization.palette import theme
+
+    window = MainWindow(ApplicationController())
+    start = theme().name
+    window.theme_btn.click()
+    assert theme().name != start and window.act_light.isChecked() == (theme().name == "light")
+    window.theme_btn.click()
+    assert theme().name == start
+    window.close()
+
+
+def test_decide_now_button_on_the_card(app):
+    from gui.main_window import MainWindow
+
+    controller = ApplicationController()
+    window = MainWindow(controller)
+    window.show()
+    card = window.dataset_panel.card
+    controller.select_sample(5)
+    assert card.decide_btn.isVisible() and card.decide_btn.isEnabled()
+    card.decide_btn.click()
+    view = controller.view()
+    assert view.processed == 1 and view.selected_sample == 0 and view.selected_record.end_step == view.position
+    assert not card.decide_btn.isEnabled(), "a decided point cannot be decided again"
+    window.close()
+
+
+def test_right_drag_probes_a_category(app):
+    from PyQt6.QtCore import QPointF, Qt
+    from PyQt6.QtTest import QTest
+    from gui.main_window import MainWindow
+
+    controller = ApplicationController()
+    window = MainWindow(controller)
+    window.resize(1400, 900)
+    window.show()
+    controller.set_dataset(Dataset(np.array(POINTS), "test"))
+    controller.run_to_end()
+    app.processEvents()
+    plot = window.dataset_panel.plot
+    mid = controller.view().categories[0].shape.midpoint
+
+    def px(x, y):
+        return plot.mapFromScene(plot._vb.mapViewToScene(QPointF(x, y)))
+
+    QTest.mousePress(plot.viewport(), Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier, px(*mid))
+    assert plot.probing == 0
+    QTest.mouseMove(plot.viewport(), px(0.6, 0.4))
+    assert plot._probe_label.isVisible() and plot._probe_line.isVisible()
+    assert "C0" in plot._probe_label.toPlainText() and "match M" in plot._probe_label.toPlainText()
+    QTest.mouseRelease(plot.viewport(), Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier, px(0.6, 0.4))
+    assert plot.probing is None and not plot._probe_label.isVisible()
+    QTest.mousePress(plot.viewport(), Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier, px(-0.5, -0.5))
+    assert plot.probing is None, "nothing to probe outside every category with none selected"
+    window.close()

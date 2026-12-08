@@ -16,7 +16,8 @@ from gui.panels.parameter_panel import ParameterPanel
 from gui.theme import apply_theme
 from gui.visualization.dataset_plot import ADD, INSPECT, REMOVE
 from gui.visualization.palette import theme
-from gui.widgets.icons import refresh_icons
+from gui.widgets.execution_bar import tool_button
+from gui.widgets.icons import refresh_icons, set_icon
 
 APP_NAME = "ART Explorer"
 
@@ -54,7 +55,7 @@ class MainWindow(QMainWindow):
         left.addWidget(self.network_panel)
         left.setStretchFactor(0, 0)
         left.setStretchFactor(1, 1)
-        left.setSizes([370, 500])
+        left.setSizes([400, 560])
 
         self.details_area = self.log_panel
 
@@ -70,7 +71,7 @@ class MainWindow(QMainWindow):
         main.addWidget(right)
         main.setStretchFactor(0, 0)
         main.setStretchFactor(1, 1)
-        main.setSizes([400, 1040])
+        main.setSizes([470, 970])
 
         central = QWidget()
         root = QHBoxLayout(central)
@@ -125,6 +126,13 @@ class MainWindow(QMainWindow):
         self.act_light.setChecked(theme().name == "light")
         view_menu.addAction(self.act_light)
 
+        # Theme switch in the menu bar's corner, always in reach
+        self.theme_btn = tool_button("sun", "", "theme", 18)
+        self.theme_btn.setObjectName("ThemeButton")
+        self.theme_btn.clicked.connect(self.act_light.trigger)
+        bar.setCornerWidget(self.theme_btn, Qt.Corner.TopRightCorner)
+        self._sync_theme_button()
+
         help_menu = bar.addMenu("&Help")
         help_menu.addAction(self._action("&How does it work?", self._show_help, "F1"))
         help_menu.addAction(self._action("&About", self._about))
@@ -134,6 +142,7 @@ class MainWindow(QMainWindow):
         pp, np_, dp, lp = self.parameter_panel, self.network_panel, self.dataset_panel, self.log_panel
 
         pp.algorithm_selected.connect(c.set_algorithm)
+        pp.dual_vigilance_toggled.connect(c.set_dual_vigilance)
         pp.parameters_changed.connect(c.set_parameters)
         pp.help_requested.connect(self._show_help)
 
@@ -150,6 +159,8 @@ class MainWindow(QMainWindow):
         dp.replay_requested.connect(c.replay_sample)
         dp.decision_requested.connect(c.show_decision)
         dp.creation_requested.connect(c.show_category_creation)
+        dp.decide_now_requested.connect(c.decide_now)
+        dp.probe_requested.connect(lambda cid, point: dp.plot.show_probe(c.probe(cid, point)))
         dp.expanded_changed.connect(self._on_expanded)
         dp.unbounded_toggled.connect(c.set_unbounded)
         dp.region_view_changed.connect(c.set_region_view)
@@ -185,11 +196,17 @@ class MainWindow(QMainWindow):
         self.act_light.blockSignals(True)
         self.act_light.setChecked(theme().name == "light")
         self.act_light.blockSignals(False)
+        self._sync_theme_button()
         refresh_icons(self)
         for panel in self._panels():
             panel.apply_theme()
         if self._view is not None:
             self._on_view(self._view)
+
+    def _sync_theme_button(self) -> None:
+        light = theme().name == "light"
+        set_icon(self.theme_btn, "moon" if light else "sun", "theme")
+        self.theme_btn.setToolTip("Switch to the dark theme (T)" if light else "Switch to the light theme (T)")
 
     def _panels(self):
         return self.parameter_panel, self.network_panel, self.dataset_panel, self.log_panel

@@ -188,3 +188,7 @@ tests/         # pytest test suite
 docs/          # architecture diagram and README screenshots
 scripts/       # regenerate the screenshots and the diagram
 ```
+
+## License
+
+GPL-3.0-or-later, see [LICENSE](LICENSE). The GPL is required because the GUI uses PyQt6, which is licensed under GPL-3.0.

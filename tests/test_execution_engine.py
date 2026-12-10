@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from art.algorithms.base import BaseART
-from art.algorithms.fuzzy_art import FuzzyART, FuzzyARTEventType as T, FuzzyARTParameters
+from art.algorithms import FuzzyART, FuzzyARTParameters, SearchEventType as T
 from art.execution import Event, ExecutionEngine, ExecutionStatus
 
 DATASET = [[0.2, 0.8], [0.2, 0.8], [0.0, 0.0]]
@@ -329,3 +329,20 @@ class TestDatasetEdits:
         engine.remove_sample(2)
         assert engine.position == 1
         assert engine.latest_step == 7  # inputs 0 and 1 stay recorded
+
+    def test_move_waiting_sample_to_the_front_of_the_queue(self, engine):
+        engine.start(DATASET)
+        engine.run_until_input_complete()
+        engine.move_sample(2, 1)
+        assert engine.position == 2, "the first input stays decided"
+        assert engine.dataset[1].tolist() == [0.0, 0.0]
+        events = engine.run_until_input_complete()
+        assert events[-1].type == T.CATEGORY_CREATED and events[-1].input_index == 1
+
+    def test_move_sample_drops_recorded_steps_from_the_earlier_position(self, engine):
+        engine.start(DATASET)
+        engine.run_to_completion()
+        engine.move_sample(2, 1)
+        assert engine.position == engine.latest_step == 2
+        with pytest.raises(IndexError):
+            engine.move_sample(0, 3)

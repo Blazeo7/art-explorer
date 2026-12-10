@@ -28,6 +28,7 @@ class ParameterSpec:
     step: float = 0.01
     decimals: int = 2
     slider: bool = True
+    log: bool = False  # slider moves along log10(value), so every decade gets the same travel (minimum > 0)
     special_text: str = ""  # shown instead of the minimum value, e.g. "auto"
     unbounded_only: bool = False  # only meaningful (and shown) when the input space is unbounded
 
@@ -62,29 +63,52 @@ class AlgorithmAdapter(ABC):
 
     The controller and panels are algorithm-neutral; they ask the adapter how
     to create the algorithm, which parameters it has, and how to explain its
-    events. Register new adapters in `gui.algorithms.ALGORITHMS`.
+    events. The adapters offered are built from `catalog.yaml` (see
+    `gui.algorithms.catalog`), which sets the descriptive attributes below.
     """
 
     key: str = ""
     name: str = ""
+    family: str = ""       # tab the algorithm lives under ("Fuzzy ART"); its variants differ by `mode`
+    family_key: str = ""   # "fuzzy_art"
+    mode: str = "art"      # art | dual_vigilance | artmap
+    mode_spec: Any = None  # the mode selector's label, icon and tooltip (catalog.ModeSpec)
+    supervised: bool = False  # learns from class labels (ARTMAP)
+    icon: str = ""         # icon of the family's tab (see gui.widgets.icons)
+    region_noun: str = "region"  # what one category looks like: box, circle, ellipse
     summary: str = ""
     explanation_html: str = ""
+    algorithm_class: Optional[type] = None  # the art.algorithms class run (with a `parameters_class`)
     parameters: Tuple[ParameterSpec, ...] = ()
     phases: Tuple[PhaseSpec, ...] = ()
 
     # ------------------------------------------------------------- creation
 
-    @abstractmethod
     def create(self) -> BaseART:
         """Return a new, uninitialized algorithm instance."""
+        return self.algorithm_class()
 
-    @abstractmethod
     def build_parameters(self, values: Mapping[str, Any], unbounded: bool = False) -> Any:
         """Turn editor values into the algorithm's parameter object (may raise ValueError).
 
         `unbounded` is True when inputs are raw coordinates rather than points of the unit box;
-        algorithms that need [0, 1] must then map their inputs themselves (e.g. a sigmoid).
+        algorithms that need [0, 1] must then map their inputs themselves (e.g. a sigmoid), so
+        editors marked `unbounded_only` are left out otherwise. An editor with `special_text`
+        passes None when it is at its minimum ("auto").
         """
+        merged = {**self.default_values(), **values}
+        kwargs: Dict[str, Any] = {}
+        for spec in self.parameters:
+            if spec.unbounded_only and not unbounded:
+                continue
+            value = merged[spec.key]
+            if spec.kind == "bool":
+                kwargs[spec.key] = bool(value)
+            elif spec.special_text and float(value) <= spec.minimum:
+                kwargs[spec.key] = None
+            else:
+                kwargs[spec.key] = float(value)
+        return self.algorithm_class.parameters_class(**kwargs)
 
     def default_values(self) -> Dict[str, Any]:
         return {p.key: p.default for p in self.parameters}
@@ -139,6 +163,16 @@ class AlgorithmAdapter(ABC):
 
     def category_shape(self, weight: np.ndarray, n_dims: int, parameters: Any) -> Optional["CategoryShape"]:
         """Region a category covers in input space (box or sphere), if it has one."""
+        return None
+
+    def match_region(self, weight: np.ndarray, n_dims: int, parameters: Any,
+                     threshold: float) -> Optional["CategoryShape"]:
+        """Region where a category's match value reaches `threshold`, if it has a simple shape."""
+        return None
+
+    def reach_shape(self, weight: np.ndarray, n_dims: int, parameters: Any) -> Optional["CategoryShape"]:
+        """Wider region where an input only passes the lower vigilance and joins the category's cluster
+        (dual vigilance variants whose reach has a simple shape)."""
         return None
 
     def input_vector(self, x: np.ndarray, parameters: Any) -> np.ndarray:

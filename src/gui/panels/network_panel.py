@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import QLabel
 from gui.models import ExecutionView
 from gui.panels.base_panel import BasePanel
 from gui.visualization.network_view import NetworkView
-from gui.visualization.palette import TONE_COLORS, category_hex
+from gui.visualization.palette import category_hex, theme
 from gui.widgets.phase_strip import PhaseStrip
 
 
@@ -29,7 +29,7 @@ class NetworkPanel(BasePanel):
         self.body.addWidget(self.now_label)
 
         self.view = NetworkView()
-        self.view.setMinimumHeight(160)
+        self.view.setMinimumHeight(240)
         self.body.addWidget(self.view, 1)
 
         self.details_label = QLabel("")
@@ -38,6 +38,10 @@ class NetworkPanel(BasePanel):
         self.body.addWidget(self.details_label)
 
         self.view.category_clicked.connect(self.category_selected)
+
+    def apply_theme(self) -> None:
+        self.view.apply_theme()
+        self.phases.update()
 
     def update_view(self, view: ExecutionView) -> None:
         adapter = view.algorithm
@@ -49,8 +53,9 @@ class NetworkPanel(BasePanel):
             text = "Press <b>Play</b> or <b>Step</b> to present the points one by one." if view.n_inputs else \
                 "Add or generate some points to start."
         else:
-            color = TONE_COLORS.get(adapter.event_tone(event), TONE_COLORS["neutral"])
-            text = (f"<span style='color:#8a8a8a'>Point #{event.input_index + 1}:</span> "
+            tones = theme().tones
+            color = tones.get(adapter.event_tone(event), tones["neutral"])
+            text = (f"<span style='color:{theme().muted}'>Point #{event.input_index + 1}:</span> "
                     f"<span style='color:{color}'>{escape(adapter.describe_event(event))}</span>")
         self.now_label.setText(text)
         self.now_label.setToolTip(adapter.event_details(event) if event is not None else "")

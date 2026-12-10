@@ -4,7 +4,7 @@ import pytest
 pytest.importorskip("PyQt6")
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
-from gui.algorithms import FuzzyARTAdapter  # noqa: E402
+from gui.algorithms import ALGORITHMS  # noqa: E402
 from gui.controllers.application_controller import ApplicationController  # noqa: E402
 from gui.models import Dataset  # noqa: E402
 
@@ -31,7 +31,7 @@ def test_initial_view(controller):
     assert view.status == "ready"
     assert view.n_inputs == 4
     assert view.position == 0
-    assert view.algorithm.key == FuzzyARTAdapter.key
+    assert view.algorithm.key == "fuzzy_art"
 
 
 def test_run_to_end_assigns_every_point(controller):
@@ -188,7 +188,7 @@ def test_hypersphere_regions_and_story(controller):
 def test_unknown_algorithm_reports_error(controller):
     controller.set_algorithm("nope")
     assert controller.errors
-    assert controller.view().algorithm.key == FuzzyARTAdapter.key
+    assert controller.view().algorithm.key == "fuzzy_art"
 
 
 def test_switch_to_gaussian(controller):
@@ -218,10 +218,19 @@ def test_gaussian_regions_and_story(controller):
     assert controller.view().processed == 4
 
 
-def test_dual_vigilance_clusters(controller):
+DUAL_VIGILANCE = {
+    "dual_vigilance_fuzzy_art": ({"rho": 0.95, "rho_lb": 0.8}, "box"),
+    "dual_vigilance_hypersphere_art": ({"rho": 0.9, "rho_lb": 0.7}, "circle"),
+    "dual_vigilance_gaussian_art": ({"rho": 0.5, "rho_lb": 0.05}, "ellipse"),
+}
+
+
+@pytest.mark.parametrize("key", list(DUAL_VIGILANCE))
+def test_dual_vigilance_clusters(controller, key):
+    values, noun = DUAL_VIGILANCE[key]
     controller.set_dataset(Dataset(np.array([[0.2, 0.2], [0.35, 0.2], [0.9, 0.9]]), "dv"))
-    controller.set_algorithm("dual_vigilance_fuzzy_art")
-    assert controller.set_parameters({"rho": 0.95, "rho_lb": 0.8})
+    controller.set_algorithm(key)
+    assert controller.set_parameters(values)
     controller.run_to_end()
     view = controller.view()
     # point 2 is too far for C0 but close to its cluster → new box C1 in cluster 0; point 3 starts cluster 1
@@ -230,15 +239,21 @@ def test_dual_vigilance_clusters(controller):
     assert view.color_index(1) == view.color_index(0) != view.color_index(2)
     assert view.category_name(1) == "C1 (cluster A)"
     controller.select_sample(1)
-    story = controller.view().algorithm.decision_story(controller.view().selected_events)
-    assert any("added to cluster A" in line.text for line in story)
+    view = controller.view()
+    story = view.algorithm.decision_story(view.selected_events)
+    assert any(f"New {noun} C1 added to cluster A" in line.text for line in story)
+    created = view.selected_events[-1]
+    assert view.algorithm.describe_event(created).startswith(f"New {noun} C1 is created")
+    vigilance = next(e for e in view.selected_events if e.type_name == "VIGILANCE_TESTED")
+    assert "lower vigilance ρ_lb" in view.algorithm.event_details(vigilance)
 
 
-def test_dual_vigilance_lower_clamped_to_upper(controller):
-    controller.set_algorithm("dual_vigilance_fuzzy_art")
-    assert controller.set_parameters({"rho": 0.7})
+@pytest.mark.parametrize("key", list(DUAL_VIGILANCE))
+def test_dual_vigilance_lower_clamped_to_upper(controller, key):
+    controller.set_algorithm(key)
+    assert controller.set_parameters({"rho": 0.005})
     values = controller.view().parameter_values
-    assert values["rho"] == 0.7 and values["rho_lb"] == 0.7
+    assert values["rho"] == 0.005 and values["rho_lb"] == 0.005
     assert not controller.errors
 
 
@@ -296,7 +311,8 @@ def test_inspector_card_shows_point_or_category(app):
     controller.select_category(1)
     assert controller.view().selected_sample is None, "one thing is inspected at a time"
     assert "C1" in card.title.text() and not card.replay_btn.isVisible()
-    assert card.action_btn.text() == "Show creation" and card.action_btn.isEnabled()
+    assert "Show creation" in card.action_btn.toolTip() and card.action_btn.isEnabled()
+    assert not card.decide_btn.isVisible()
     card.close_requested.emit()
     view = controller.view()
     assert view.selected_sample is None and view.selected_category is None and card.isHidden()
@@ -308,6 +324,8 @@ def test_inspector_card_shows_point_or_category(app):
     ("dual_vigilance_fuzzy_art", {"Points", "Cluster", "Centre", "x1 range", "x2 range"}),
     ("hypersphere_art", {"Points", "Centre", "Radius"}),
     ("gaussian_art", {"Points", "Mean μ", "Spread σ", "Learned n"}),
+    ("dual_vigilance_hypersphere_art", {"Points", "Cluster", "Centre", "Radius"}),
+    ("dual_vigilance_gaussian_art", {"Points", "Cluster", "Mean μ", "Spread σ", "Learned n"}),
 ])
 def test_category_summary_rows(controller, key, expected):
     from gui.inspection import summarize_category
@@ -339,15 +357,15 @@ def test_category_midpoints(controller):
     assert CategoryShape.ellipse([0.1, 0.9], [0.2, 0.05]).midpoint.tolist() == [0.1, 0.9]
 
 
-@pytest.mark.parametrize("key", ["fuzzy_art", "dual_vigilance_fuzzy_art", "hypersphere_art", "gaussian_art"])
+@pytest.mark.parametrize("key", [adapter.key for adapter in ALGORITHMS])
 def test_center_marks_skip_single_point_categories(app, key):
     from gui.main_window import MainWindow
 
     controller = ApplicationController()
     window = MainWindow(controller)
     controller.set_algorithm(key)
-    # two close points (one category) and one far point (its own category)
-    controller.set_dataset(Dataset(np.array([[0.2, 0.2], [0.22, 0.21], [0.9, 0.9]]), "marks"))
+    # two close points (one category) and one far point (its own category; another class for ARTMAP)
+    controller.set_dataset(Dataset(np.array([[0.2, 0.2], [0.22, 0.21], [0.9, 0.9]]), "marks", labels=[0, 0, 1]))
     controller.run_to_end()
     view = controller.view()
     expected = [c for c in view.categories if c.n_points > 1]
@@ -361,16 +379,15 @@ def test_center_marks_skip_single_point_categories(app, key):
 FAR_POINTS = np.array([[-40.0, 12.0], [-38.0, 13.0], [55.0, -20.0], [57.0, -21.0]])
 
 
-@pytest.mark.parametrize("key", ["fuzzy_art", "dual_vigilance_fuzzy_art", "hypersphere_art", "gaussian_art"])
+@pytest.mark.parametrize("key", [adapter.key for adapter in ALGORITHMS])
 def test_unbounded_mode_runs_every_algorithm(controller, key):
     controller.set_algorithm(key)
     controller.set_unbounded(True)
     overrides = {"fuzzy_art": {"sigmoid_center": 0.0, "sigmoid_scale": 20.0},
-                 "dual_vigilance_fuzzy_art": {"sigmoid_center": 0.0, "sigmoid_scale": 20.0},
                  "hypersphere_art": {"r_bar": 100.0},
-                 "gaussian_art": {"gamma": 5.0}}[key]
+                 "gaussian_art": {"gamma": 5.0}}[controller.view().algorithm.family_key]
     assert controller.set_parameters(overrides)
-    assert controller.set_dataset(Dataset(FAR_POINTS, "far"))
+    assert controller.set_dataset(Dataset(FAR_POINTS, "far", labels=[0, 0, 1, 1]))
     controller.run_to_end()
     view = controller.view()
     assert view.unbounded and view.status == "completed"
@@ -428,3 +445,218 @@ def test_region_map_follows_the_visible_area(controller):
     controller.set_region_view(-5.0, 5.0, -5.0, 5.0)
     assert controller.view().region_rect == (-5.0, 5.0, -5.0, 5.0)
     assert controller.view().regions.shape == (160, 160)
+
+
+@pytest.mark.parametrize("key, kind", [("dual_vigilance_hypersphere_art", "sphere"),
+                                       ("dual_vigilance_gaussian_art", "ellipse")])
+def test_lower_vigilance_reach_is_drawn(app, key, kind):
+    from gui.main_window import MainWindow
+
+    controller = ApplicationController()
+    window = MainWindow(controller)
+    controller.set_dataset(Dataset(np.array([[0.2, 0.2], [0.35, 0.2], [0.9, 0.9]]), "dv"))
+    controller.set_algorithm(key)
+    assert controller.set_parameters(DUAL_VIGILANCE[key][0])
+    controller.run_to_end()
+    view = controller.view()
+    assert all(c.reach is not None and c.reach.kind == kind for c in view.categories)
+    for c in view.categories:  # the reach surrounds the region where the category itself learns
+        assert np.all(c.reach.lower <= c.shape.lower + 1e-12) and np.all(c.reach.upper >= c.shape.upper - 1e-12)
+    # point 1 joined C0's cluster without passing ρ_ub: it lies inside C0's reach
+    assert view.categories[0].reach.contains(view.dataset.data[1], [0, 1])
+    reaches = [item for item in window.dataset_panel.plot._reaches if item.isVisible()]
+    assert len(reaches) == len(view.categories)
+    window.close()
+
+
+@pytest.mark.parametrize("key", ["fuzzy_art", "dual_vigilance_fuzzy_art", "hypersphere_art", "gaussian_art"])
+def test_no_reach_without_a_simple_shape(controller, key):
+    controller.set_algorithm(key)
+    controller.run_to_end()
+    assert all(c.reach is None for c in controller.view().categories)
+
+
+def test_choice_parameter_slider_is_logarithmic(app):
+    from gui.panels.parameter_panel import _FloatEditor
+
+    spec = next(p for p in ALGORITHMS[0].parameters if p.key == "alpha")
+    assert (spec.minimum, spec.maximum, spec.log) == (0.0001, 1000.0, True)
+    committed = []
+    editor = _FloatEditor(spec, lambda: committed.append(editor.value()))
+    span = editor.slider.maximum() - editor.slider.minimum()
+    editor.slider.setValue(editor.slider.minimum() + span * 4 // 7)  # four of seven decades up: α = 1
+    assert committed == [1.0] and editor.spin.value() == 1.0
+    editor.set_value(0.001)
+    assert editor.slider.value() == span // 7
+    editor.set_value(1000.0)
+    assert editor.slider.value() == editor.slider.maximum()
+
+
+def test_decide_now_presents_a_waiting_point_next(controller):
+    controller.step()  # point 0 is being processed
+    moved = controller.view().dataset.data[3].copy()
+    controller.decide_now(3)
+    view = controller.view()
+    assert view.processed == 2, "the point in progress is finished, then the chosen point is decided"
+    assert view.dataset.data[1].tolist() == moved.tolist() and view.selected_sample == 1
+    assert view.selected_record.end_step == view.position
+    assert view.dataset.n_samples == 4 and not controller.errors
+
+
+def test_decide_now_on_a_decided_point_shows_its_decision(controller):
+    controller.run_to_end()
+    controller.seek(0)
+    controller.decide_now(2)
+    view = controller.view()
+    assert view.selected_record.end_step == view.position and view.dataset.data[2].tolist() == POINTS[2]
+
+
+def test_probe_reports_choice_and_match(controller):
+    controller.run_to_end()
+    centre = controller.view().categories[0].shape.midpoint
+    probe = controller.probe(0, centre)
+    assert probe.verdict == "learn" and probe.rank == 1 and probe.match == pytest.approx(1.0, abs=0.3)
+    far = controller.probe(0, (1.0, 1.0) if centre[0] < 0.5 else (0.0, 0.0))
+    assert far.match < probe.match
+    assert controller.probe(99, centre) is None and controller.probe(0, (0.5,)) is None
+
+
+def test_probe_with_dual_vigilance_can_join_the_cluster(controller):
+    controller.set_dataset(Dataset(np.array([[0.2, 0.2]]), "one"))
+    controller.set_algorithm("dual_vigilance_hypersphere_art")
+    controller.set_parameters({"rho": 0.9, "rho_lb": 0.7, "r_bar": 1.0})
+    controller.run_to_end()
+    verdicts = [controller.probe(0, (0.2 + d, 0.2)).verdict for d in (0.05, 0.2, 0.5)]
+    assert verdicts == ["learn", "join", "reject"]
+
+
+def test_dual_vigilance_mode_keeps_shared_values(controller):
+    assert controller.set_parameters({"rho": 0.6, "beta": 0.5})
+    controller.set_mode("dual_vigilance")
+    view = controller.view()
+    assert view.algorithm.key == "dual_vigilance_fuzzy_art"
+    values = view.parameter_values
+    assert values["rho"] == 0.6 and values["beta"] == 0.5
+    assert values["rho_lb"] == pytest.approx(0.6 * 0.8 / 0.9, abs=0.01) and values["rho_lb"] < values["rho"]
+    controller.set_mode("art")
+    assert controller.view().algorithm.key == "fuzzy_art" and controller.view().parameter_values["rho"] == 0.6
+
+
+def test_artmap_mode_keeps_shared_values_but_not_the_vigilance(controller):
+    assert controller.set_parameters({"rho": 0.6, "beta": 0.5})
+    controller.set_mode("artmap")
+    values = controller.view().parameter_values
+    assert controller.view().algorithm.key == "fuzzy_artmap"
+    assert values["beta"] == 0.5 and values["rho"] == 0.0 and values["epsilon"] == 0.001
+    controller.set_mode("dual_vigilance")
+    values = controller.view().parameter_values
+    assert values["beta"] == 0.5 and (values["rho"], values["rho_lb"]) == (0.9, 0.8)
+
+
+def test_regions_fade_where_a_point_only_joins_the_cluster(controller):
+    controller.set_dataset(Dataset(np.array([[0.3, 0.3], [0.7, 0.7]]), "two"))
+    controller.set_algorithm("dual_vigilance_hypersphere_art")
+    controller.run_to_end()
+    controller.set_show_regions(True)
+    view = controller.view()
+    covered = view.regions >= 0
+    assert view.region_learns[covered].any() and not view.region_learns[covered].all()
+    controller.set_algorithm("hypersphere_art")
+    view = controller.view()
+    assert view.region_learns[view.regions >= 0].all(), "plain variants always learn where they accept"
+
+
+def test_algorithm_tabs_and_mode_selector(app):
+    from gui.main_window import MainWindow
+
+    controller = ApplicationController()
+    window = MainWindow(controller)
+    panel = window.parameter_panel
+    assert list(panel.tabs.buttons) == ["Fuzzy ART", "Hypersphere ART", "Gaussian ART"]
+    assert list(panel.modes.buttons) == ["art", "dual_vigilance", "artmap"]
+    assert panel.tabs.current() == "Fuzzy ART" and panel.modes.current() == "art"
+    panel.modes.buttons["dual_vigilance"].click()
+    assert controller.view().algorithm.key == "dual_vigilance_fuzzy_art"
+    assert "rho_lb" in panel.form.values()
+    panel.tabs.buttons["Gaussian ART"].click()
+    assert controller.view().algorithm.key == "dual_vigilance_gaussian_art", "the tab keeps the mode"
+    assert panel.modes.current() == "dual_vigilance" and panel.tabs.current() == "Gaussian ART"
+    panel.modes.buttons["artmap"].click()
+    assert controller.view().algorithm.key == "gaussian_artmap" and "epsilon" in panel.form.values()
+    panel.modes.buttons["art"].click()
+    assert controller.view().algorithm.key == "gaussian_art" and "rho_lb" not in panel.form.values()
+    window.close()
+
+
+def test_speed_chips_set_the_delay(app):
+    from gui.main_window import MainWindow
+    from gui.widgets.execution_bar import speed_delay
+
+    controller = ApplicationController()
+    window = MainWindow(controller)
+    bar = window.dataset_panel.execution
+    delays = []
+    bar.delay_changed.connect(delays.append)
+    bar.speed_buttons[16].click()
+    assert bar.speed == 16 and delays == [speed_delay(16)] and controller._timer.interval() == speed_delay(16)
+    assert speed_delay(1) == 2 * speed_delay(2)
+    window.close()
+
+
+def test_theme_button_switches_theme(app):
+    from gui.main_window import MainWindow
+    from gui.visualization.palette import theme
+
+    window = MainWindow(ApplicationController())
+    start = theme().name
+    window.theme_btn.click()
+    assert theme().name != start and window.act_light.isChecked() == (theme().name == "light")
+    window.theme_btn.click()
+    assert theme().name == start
+    window.close()
+
+
+def test_decide_now_button_on_the_card(app):
+    from gui.main_window import MainWindow
+
+    controller = ApplicationController()
+    window = MainWindow(controller)
+    window.show()
+    card = window.dataset_panel.card
+    controller.select_sample(5)
+    assert card.decide_btn.isVisible() and card.decide_btn.isEnabled()
+    card.decide_btn.click()
+    view = controller.view()
+    assert view.processed == 1 and view.selected_sample == 0 and view.selected_record.end_step == view.position
+    assert not card.decide_btn.isEnabled(), "a decided point cannot be decided again"
+    window.close()
+
+
+def test_right_drag_probes_a_category(app):
+    from PyQt6.QtCore import QPointF, Qt
+    from PyQt6.QtTest import QTest
+    from gui.main_window import MainWindow
+
+    controller = ApplicationController()
+    window = MainWindow(controller)
+    window.resize(1400, 900)
+    window.show()
+    controller.set_dataset(Dataset(np.array(POINTS), "test"))
+    controller.run_to_end()
+    app.processEvents()
+    plot = window.dataset_panel.plot
+    mid = controller.view().categories[0].shape.midpoint
+
+    def px(x, y):
+        return plot.mapFromScene(plot._vb.mapViewToScene(QPointF(x, y)))
+
+    QTest.mousePress(plot.viewport(), Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier, px(*mid))
+    assert plot.probing == 0
+    QTest.mouseMove(plot.viewport(), px(0.6, 0.4))
+    assert plot._probe_label.isVisible() and plot._probe_line.isVisible()
+    assert "C0" in plot._probe_label.toPlainText() and "match M" in plot._probe_label.toPlainText()
+    QTest.mouseRelease(plot.viewport(), Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier, px(0.6, 0.4))
+    assert plot.probing is None and not plot._probe_label.isVisible()
+    QTest.mousePress(plot.viewport(), Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier, px(-0.5, -0.5))
+    assert plot.probing is None, "nothing to probe outside every category with none selected"
+    window.close()

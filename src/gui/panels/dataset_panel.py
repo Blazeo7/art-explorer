@@ -20,20 +20,24 @@ from gui.models import Dataset, ExecutionView
 from gui.panels.base_panel import BasePanel
 from gui.inspection import summarize_category, summarize_point
 from gui.visualization.dataset_plot import ADD, INSPECT, REMOVE, DatasetPlot
+from gui.widgets.class_picker import ClassPicker
 from gui.widgets.execution_bar import ExecutionBar, tool_button
-from gui.widgets.icons import icon
+from gui.widgets.icons import set_icon
 from gui.widgets.inspector_card import InspectorCard
 
 _MODE_HINTS = {
-    INSPECT: "Click a point to see why it joined its category · click a category's region to highlight it",
-    ADD: "Click anywhere to add a point. New points are presented after the existing ones",
-    REMOVE: "Click a point to remove it. If it was already learned, the network re-learns without it",
+    INSPECT: "Click a point or category to inspect it  ·  right-drag from a category to probe its choice "
+             "and match",
+    ADD: "Click anywhere to add a point; it is presented after the existing ones",
+    "add_class": "Click anywhere to add a point of the chosen class (? = a test point without a class)",
+    REMOVE: "Click a point to remove it; the network re-learns without it",
 }
 
 
-def _text_button(icon_name: str, text: str, color: str, tooltip: str, checkable: bool = False) -> QToolButton:
+def _text_button(icon_name: str, text: str, role: str, tooltip: str, checkable: bool = False) -> QToolButton:
+    """Labelled chip; `role` picks the icon colour (and the checked accent) from the active theme."""
     button = QToolButton()
-    button.setIcon(icon(icon_name, color))
+    set_icon(button, icon_name, role)
     button.setIconSize(QSize(18, 18))
     button.setText(text)
     button.setToolTip(tooltip)
@@ -41,7 +45,7 @@ def _text_button(icon_name: str, text: str, color: str, tooltip: str, checkable:
     button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
     button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
     button.setObjectName("ToolChip")
-    button.setStyleSheet(f"QToolButton#ToolChip:checked {{ border-color:{color}; color:{color}; }}")
+    button.setProperty("accent", role)  # checked colour comes from the theme's QSS
     return button
 
 
@@ -69,6 +73,9 @@ class DatasetPanel(BasePanel):
     replay_requested = pyqtSignal(int)
     decision_requested = pyqtSignal(int)
     creation_requested = pyqtSignal(int)
+    decide_now_requested = pyqtSignal(int)
+    probe_requested = pyqtSignal(int, object)  # category id, input point
+    add_label_changed = pyqtSignal(object)  # class of added points, or None
 
     def __init__(self, parent=None) -> None:
         super().__init__("", parent)
@@ -76,9 +83,9 @@ class DatasetPanel(BasePanel):
 
         tools = QHBoxLayout()
         tools.setSpacing(4)
-        self.load_btn = _text_button("folder", "Load", "#f1a14e", "Load a dataset from CSV / TXT / NPY (Ctrl+O)")
-        self.generate_btn = _text_button("sparkle", "Generate", "#b07cf0", "Generate random clusters (Ctrl+G)")
-        self.clear_btn = _text_button("trash", "Clear", "#bdbdbd", "Start from an empty canvas")
+        self.load_btn = _text_button("folder", "Load", "load", "Load a dataset from CSV / TXT / NPY (Ctrl+O)")
+        self.generate_btn = _text_button("sparkle", "Generate", "generate", "Generate a dataset with classes: blobs, moons, rings or a checkerboard (Ctrl+G)")
+        self.clear_btn = _text_button("trash", "Clear", "neutral", "Start from an empty canvas")
         for button in (self.load_btn, self.generate_btn, self.clear_btn):
             tools.addWidget(button)
         tools.addSpacing(6)
@@ -86,9 +93,9 @@ class DatasetPanel(BasePanel):
         tools.addSpacing(6)
 
         self.mode_buttons: Dict[str, QToolButton] = {
-            INSPECT: _text_button("pointer", "Inspect", "#8ab4f8", "Select points and categories (1)", True),
-            ADD: _text_button("add", "Add", "#3ddc84", "Click on the plot to add points (2)", True),
-            REMOVE: _text_button("remove", "Remove", "#ff6b6b", "Click on points to remove them (3)", True),
+            INSPECT: _text_button("pointer", "Inspect", "inspect", "Select points and categories (1)", True),
+            ADD: _text_button("add", "Add", "add", "Click on the plot to add points (2)", True),
+            REMOVE: _text_button("remove", "Remove", "remove", "Click on points to remove them (3)", True),
         }
         self.mode_group = QButtonGroup(self)
         self.mode_group.setExclusive(True)
@@ -101,17 +108,17 @@ class DatasetPanel(BasePanel):
         tools.addWidget(_separator())
         tools.addSpacing(6)
 
-        self.regions_btn = _text_button("regions", "Regions", "#e5d44e",
+        self.regions_btn = _text_button("regions", "Regions", "regions",
                                         "Colour the plane by the category each location would join (R)", True)
         tools.addWidget(self.regions_btn)
         self.unbounded_btn = _text_button(
-            "unbounded", "Unbounded", "#4ed1d1",
+            "unbounded", "Unbounded", "unbounded",
             "Off: points live in the unit box [0, 1].\nOn: raw coordinates without limits; Fuzzy ART variants "
             "squash them with a sigmoid (U)", True)
         tools.addWidget(self.unbounded_btn)
-        self.fit_btn = tool_button("fit", "Fit the view", "#bdbdbd", 18)
+        self.fit_btn = tool_button("fit", "Fit the view", "neutral", 18)
         tools.addWidget(self.fit_btn)
-        self.expand_btn = tool_button("expand", "", "#bdbdbd", 18)
+        self.expand_btn = tool_button("expand", "", "neutral", 18)
         self.expand_btn.setCheckable(True)
         tools.addWidget(self.expand_btn)
         tools.addStretch(1)
@@ -138,14 +145,18 @@ class DatasetPanel(BasePanel):
         # Essentials of the inspected point or category, floating in the plot's top-right corner.
         self.card = InspectorCard(self.plot)
         self.card.hide()
+        # Class of the points the add tool creates, floating in the top-left corner (supervised algorithms).
+        self.class_picker = ClassPicker(self.plot)
+        self.class_picker.hide()
         self.plot.installEventFilter(self)
 
         timeline = QHBoxLayout()
         history = QLabel("History")
-        history.setObjectName("Muted")
+        history.setObjectName("Caption")
         history.setToolTip("Drag to travel through every recorded step")
         timeline.addWidget(history)
         self.timeline = QSlider(Qt.Orientation.Horizontal)
+        self.timeline.setObjectName("Timeline")
         self.timeline.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.timeline.setToolTip("Drag to travel through every recorded step")
         timeline.addWidget(self.timeline, 1)
@@ -172,6 +183,9 @@ class DatasetPanel(BasePanel):
         self.card.replay_requested.connect(self.replay_requested)
         self.card.decision_requested.connect(self.decision_requested)
         self.card.creation_requested.connect(self.creation_requested)
+        self.card.decide_now_requested.connect(self.decide_now_requested)
+        self.plot.probe_moved.connect(self.probe_requested)
+        self.class_picker.label_chosen.connect(self.add_label_changed)
         self._on_expand_toggled(False)
         self.x_spin.valueChanged.connect(self._axes_changed)
         self.y_spin.valueChanged.connect(self._axes_changed)
@@ -189,7 +203,7 @@ class DatasetPanel(BasePanel):
             return
         button.setChecked(True)
         self.plot.set_mode(mode)
-        self.hint.setText(_MODE_HINTS[mode])
+        self._update_class_picker()
 
     @property
     def expanded(self) -> bool:
@@ -231,6 +245,9 @@ class DatasetPanel(BasePanel):
         if dialog.exec():
             self.dataset_loaded.emit(dialog.dataset())
 
+    def apply_theme(self) -> None:
+        self.plot.apply_theme()
+
     def update_view(self, view: ExecutionView) -> None:
         ds = view.dataset
         if ds.n_dims != self._dims:
@@ -250,6 +267,7 @@ class DatasetPanel(BasePanel):
         self.plot.update_view(view)
         self._summary_view = view
         self._update_card()
+        self._update_class_picker()
 
         self.timeline.blockSignals(True)
         self.timeline.setRange(0, view.latest_step)
@@ -275,7 +293,7 @@ class DatasetPanel(BasePanel):
         self.plot.set_axes(self.x_spin.value() - 1, self.y_spin.value() - 1)
 
     def _on_expand_toggled(self, expanded: bool) -> None:
-        self.expand_btn.setIcon(icon("collapse" if expanded else "expand", "#bdbdbd"))
+        set_icon(self.expand_btn, "collapse" if expanded else "expand", "neutral")
         self.expand_btn.setToolTip("Show the event log again (F)" if expanded
                                    else "Enlarge the plot: hide the event log (F)")
         self._update_card()
@@ -295,6 +313,23 @@ class DatasetPanel(BasePanel):
             self._place_card()
             self.card.raise_()
 
+    def _update_class_picker(self) -> None:
+        view = getattr(self, "_summary_view", None)
+        adding = self.mode_buttons[ADD].isChecked()
+        show = adding and view is not None and view.supervised
+        if show:
+            self.class_picker.set_classes(view.dataset.classes, view.add_label)
+            self._place_class_picker()
+            self.class_picker.raise_()
+        self.class_picker.setVisible(show)
+        mode = next(m for m, b in self.mode_buttons.items() if b.isChecked())
+        self.hint.setText(_MODE_HINTS["add_class" if show else mode])
+
+    def _place_class_picker(self) -> None:
+        self.class_picker.adjustSize()
+        left = int(self.plot.getPlotItem().getAxis("left").width())
+        self.class_picker.move(left + 10, 10)
+
     def _deselect(self) -> None:
         self.sample_selected.emit(None)
         self.category_selected.emit(None)
@@ -305,8 +340,11 @@ class DatasetPanel(BasePanel):
         self.card.move(self.plot.width() - self.card.width() - margin, margin)
 
     def eventFilter(self, obj, event) -> bool:
-        if obj is self.plot and event.type() == QEvent.Type.Resize and self.card.isVisible():
-            self._place_card()
+        if obj is self.plot and event.type() == QEvent.Type.Resize:
+            if self.card.isVisible():
+                self._place_card()
+            if self.class_picker.isVisible():
+                self._place_class_picker()
         return super().eventFilter(obj, event)
 
     def _axes_changed(self) -> None:

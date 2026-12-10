@@ -1,13 +1,14 @@
+"""Gaussian ART family: formulas and geometry. Texts and parameter editors are in catalog.yaml."""
+
 from __future__ import annotations
 
 import math
-from typing import Any, List, Mapping, Optional, Tuple
+from typing import Any, List, Optional, Tuple
 
 import numpy as np
 
-from art.algorithms.gaussian_art import GaussianART, GaussianARTParameters
 from art.execution.events import Event
-from gui.algorithms.base import ParameterSpec, format_point
+from gui.algorithms.base import format_point
 from gui.algorithms.search import SearchARTAdapter, fmt, fmt_vector
 from gui.models import CategoryShape
 
@@ -20,58 +21,7 @@ def vigilance_scale(rho: float) -> float:
 
 
 class GaussianARTAdapter(SearchARTAdapter):
-    key = "gaussian_art"
-    name = "Gaussian ART"
-    region_noun = "ellipse"
-    summary = ("Unsupervised clustering. Each category is a Gaussian (a mean and a spread); "
-               "the ellipse shows where it still accepts points.")
-    parameters = (
-        ParameterSpec(
-            "rho", "Vigilance", "ρ",
-            "Minimum likelihood a point needs to join a category. Higher → more, smaller ellipses. "
-            "Typical values are small (0.001–0.1).",
-            default=0.01, minimum=0.0, maximum=1.0, step=0.005, decimals=3,
-        ),
-        ParameterSpec(
-            "gamma", "Initial spread", "γ",
-            "Standard deviation of a brand-new category. Larger → new categories start broad.",
-            default=0.1, minimum=0.005, maximum=0.5, step=0.005, decimals=3,
-        ),
-    )
-    explanation_html = """
-<h3>Gaussian ART in a nutshell</h3>
-<p>Gaussian ART (Williamson, 1996) is an Adaptive Resonance Theory network in which every category is
-a <b>Gaussian</b> (a bell curve): it has a <b>mean</b> (its centre), a <b>spread</b> σ in each direction
-and a count of how many points it has learned. It learns from one point at a time and keeps what it
-learned before.</p>
-<p>For every new point the network does the following:</p>
-<ol>
-<li><b>Compare</b>: every category computes a <i>choice value</i> T: how <i>probable</i> the point is
-under that Gaussian, weighted by how many points the category already has (a Bayesian score,
-log p(x|j) + log P(j)). Values are logarithms, so they are usually negative; higher is better.</li>
-<li><b>Pick best</b>: the most probable category becomes the candidate.</li>
-<li><b>Match test</b>: the point must lie close enough to the candidate's mean, measured in standard
-deviations: the <i>match value</i> exp(−½·distance²) must reach the <b>vigilance ρ</b>. The
-<b>ellipse</b> drawn for each category is exactly the area where this test passes.</li>
-<li><b>Reject</b>: if it fails, the candidate is switched off for this point and the next best category
-is tried.</li>
-<li><b>Resonance &amp; Learn</b>: if it passes, the category updates its running mean and spread to include
-the point. If <i>no</i> category passes, a <b>new category</b> is created at the point with spread γ.</li>
-</ol>
-<p>Unlike boxes and circles, a Gaussian can also <i>shrink</i>: when its points turn out to lie close
-together, its spread gets smaller.</p>
-<p>Tip: click any point and use <i>Replay decision</i> to see step by step why it ended up in its category.</p>
-"""
-
-    # ------------------------------------------------------------- creation
-
-    def create(self) -> GaussianART:
-        return GaussianART()
-
-    def build_parameters(self, values: Mapping[str, Any], unbounded: bool = False) -> GaussianARTParameters:
-        defaults = self.default_values()
-        merged = {**defaults, **{k: v for k, v in values.items() if k in defaults}}
-        return GaussianARTParameters(rho=float(merged["rho"]), gamma=float(merged["gamma"]))
+    """Categories are axis-aligned Gaussians, drawn as the ellipse where the match test passes."""
 
     # ---------------------------------------------------------- event meaning
 
@@ -103,10 +53,15 @@ together, its spread gets smaller.</p>
     # -------------------------------------------------------------- geometry
 
     def category_shape(self, weight: np.ndarray, n_dims: int, parameters: Any) -> Optional[CategoryShape]:
+        return self.match_region(weight, n_dims, parameters, getattr(parameters, "rho", 0.0))
+
+    def match_region(self, weight: np.ndarray, n_dims: int, parameters: Any,
+                     threshold: float) -> Optional[CategoryShape]:
+        # exp(−½ q) ≥ threshold  ⇔  q ≤ −2 ln threshold: an ellipse of semi-axes σ·sqrt(−2 ln threshold)
         if len(weight) != 2 * n_dims + 1:
             return None
         mean, std = weight[:n_dims], weight[n_dims : 2 * n_dims]
-        return CategoryShape.ellipse(mean, std * vigilance_scale(getattr(parameters, "rho", 0.0)))
+        return CategoryShape.ellipse(mean, std * vigilance_scale(threshold))
 
     def category_details(self, category, n_dims: int) -> List[Tuple[str, str]]:
         weight = category.weight

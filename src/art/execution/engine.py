@@ -25,11 +25,15 @@ class ExecutionEngine:
     does not discard the recorded future, and step() replays recorded steps
     before computing new ones. Samples can be appended at any time; removing a
     sample discards only the part of the history that depends on it.
+
+    Samples may carry a class label (None = unlabeled), which is passed to the
+    algorithm's start_input(); unsupervised algorithms ignore it.
     """
 
     def __init__(self, algorithm: "BaseART") -> None:
         self._algorithm = algorithm
         self._dataset: list[np.ndarray] = []
+        self._labels: list[Optional[int]] = []
         self._history = ExecutionHistory()
         self._state = ExecutionState()
         self._position = 0
@@ -59,6 +63,11 @@ class ExecutionEngine:
         return [x.copy() for x in self._dataset]
 
     @property
+    def labels(self) -> list[Optional[int]]:
+        """Class label of each sample (None = unlabeled)."""
+        return list(self._labels)
+
+    @property
     def n_samples(self) -> int:
         return len(self._dataset)
 
@@ -82,11 +91,15 @@ class ExecutionEngine:
 
     # ------------------------------------------------------------------ control
 
-    def start(self, dataset: Iterable[Any]) -> None:
+    def start(self, dataset: Iterable[Any], labels: Optional[Iterable[Optional[int]]] = None) -> None:
         data = [as_vector(x, "dataset sample") for x in dataset]
         if any(x.shape != data[0].shape for x in data):
             raise ValueError("all dataset samples must have the same dimension")
+        tags = [None] * len(data) if labels is None else [_label(y) for y in labels]
+        if len(tags) != len(data):
+            raise ValueError(f"got {len(tags)} labels for {len(data)} samples")
         self._dataset = data
+        self._labels = tags
         self._begin()
 
     def step(self) -> Optional[Event]:
@@ -105,7 +118,11 @@ class ExecutionEngine:
         alg = self._algorithm
         if alg.is_finished():
             next_index = self._state.input_index + 1
-            alg.start_input(self._dataset[next_index])
+            label = self._labels[next_index]
+            if label is None:
+                alg.start_input(self._dataset[next_index])
+            else:
+                alg.start_input(self._dataset[next_index], label)
             self._state.input_index = next_index
 
         step_number = self._state.step_number + 1
@@ -164,12 +181,14 @@ class ExecutionEngine:
 
     # ------------------------------------------------------------ dataset edits
 
-    def add_sample(self, sample: Any) -> int:
-        """Append a sample; it is processed after the existing ones. Returns its index."""
+    def add_sample(self, sample: Any, label: Optional[int] = None) -> int:
+        """Append a sample (with an optional class label); it is processed after the existing ones.
+        Returns its index."""
         x = as_vector(sample, "sample")
         if self._dataset and x.shape != self._dataset[0].shape:
             raise ValueError(f"sample dimension {x.size} does not match dataset dimension {self._dataset[0].size}")
         self._dataset.append(x)
+        self._labels.append(_label(label))
         if self._state.status != ExecutionStatus.IDLE:
             self._state.status = self._derive_status(ExecutionStatus.PAUSED)
         return len(self._dataset) - 1
@@ -188,6 +207,28 @@ class ExecutionEngine:
             if self._position > keep:
                 self._goto(keep)
         del self._dataset[index]
+        del self._labels[index]
+        if self._state.status != ExecutionStatus.IDLE:
+            self._state.status = self._derive_status(ExecutionStatus.PAUSED)
+
+    def move_sample(self, index: int, to: int) -> None:
+        """Move a sample to position `to` in the presentation order.
+
+        Like remove_sample, the recorded steps that processed the earlier of the two
+        positions or anything after it are discarded.
+        """
+        n = len(self._dataset)
+        if not (0 <= index < n and 0 <= to < n):
+            raise IndexError(f"sample index {index} or target {to} out of range")
+        if index == to:
+            return
+        if self._state.status != ExecutionStatus.IDLE:
+            keep = self._last_step_before_input(min(index, to))
+            self._history.restore(keep)
+            if self._position > keep:
+                self._goto(keep)
+        self._dataset.insert(to, self._dataset.pop(index))
+        self._labels.insert(to, self._labels.pop(index))
         if self._state.status != ExecutionStatus.IDLE:
             self._state.status = self._derive_status(ExecutionStatus.PAUSED)
 
@@ -248,3 +289,11 @@ class ExecutionEngine:
         if self._pause_requested.is_set() and self._state.status == ExecutionStatus.RUNNING:
             self._state.status = ExecutionStatus.PAUSED
         return produced
+
+
+def _label(value: Any) -> Optional[int]:
+    """None, or the label as an int (negative numbers and NaN mean unlabeled)."""
+    if value is None:
+        return None
+    value = float(value)
+    return None if np.isnan(value) or value < 0 else int(value)

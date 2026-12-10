@@ -10,11 +10,9 @@ from art.execution.events import Event
 from gui.algorithms.base import AlgorithmAdapter
 from gui.models import ExecutionView
 from gui.panels.base_panel import BasePanel
-from gui.models import cluster_name
-from gui.visualization.palette import TONE_COLORS, category_hex
+from gui.models import class_name, cluster_name
+from gui.visualization.palette import category_hex, qcolor, theme
 
-_FUTURE = QColor("#4a4a4a")
-_CURRENT_BG = QBrush(QColor(255, 213, 74, 38))
 _NO_BG = QBrush()
 _ROLE_STEP = Qt.ItemDataRole.UserRole
 _ROLE_INPUT = Qt.ItemDataRole.UserRole + 1
@@ -47,6 +45,7 @@ class EventLogPanel(BasePanel):
         self._items: List[QTreeWidgetItem] = []  # index = step - 1
         self._headers: Dict[int, QTreeWidgetItem] = {}
         self._clusters: Dict[int, int] = {}  # category id → cluster, from CATEGORY_CREATED events
+        self._classes: Dict[int, int] = {}  # category id → class (supervised), from CATEGORY_CREATED events
         self._adapter: Optional[AlgorithmAdapter] = None
         self._dataset = None
         self._position = 0
@@ -54,6 +53,10 @@ class EventLogPanel(BasePanel):
         self._expanded_header: Optional[QTreeWidgetItem] = None
 
         self.tree.itemClicked.connect(self._on_clicked)
+
+    def apply_theme(self) -> None:
+        """Rebuild the tree on the next update so every row takes the active theme's colours."""
+        self._adapter = None
 
     def update_view(self, view: ExecutionView) -> None:
         events = view.events
@@ -70,6 +73,7 @@ class EventLogPanel(BasePanel):
             self._items.clear()
             self._headers.clear()
             self._clusters.clear()
+            self._classes.clear()
             self._events = ()
             self._current_item = None
             self._expanded_header = None
@@ -105,12 +109,17 @@ class EventLogPanel(BasePanel):
             coords = "(" + ", ".join(f"{v:.2f}" for v in ds.data[input_index][:4]) + ")"
         if category is None:
             header.setText(1, f"{coords}  …")
-            header.setForeground(1, QBrush(QColor("#cfcfcf")))
+            header.setForeground(1, QBrush(QColor(theme().log_text)))
         else:
-            cluster = self._clusters.get(category)
-            name = f"C{category}" if cluster is None else f"C{category} (cluster {cluster_name(cluster)})"
+            cluster, label = self._clusters.get(category), self._classes.get(category)
+            if cluster is not None:
+                name, color = f"C{category} (cluster {cluster_name(cluster)})", cluster
+            elif label is not None:
+                name, color = f"C{category} ({class_name(label)})", label
+            else:
+                name, color = f"C{category}", category
             header.setText(1, f"{coords}  →  {name}")
-            header.setForeground(1, QBrush(QColor(category_hex(category if cluster is None else cluster))))
+            header.setForeground(1, QBrush(QColor(category_hex(color))))
 
     def _append(self, event: Event) -> None:
         adapter = self._adapter
@@ -121,11 +130,14 @@ class EventLogPanel(BasePanel):
         item.setTextAlignment(0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         item.setText(1, adapter.describe_event(event))
         item.setToolTip(1, adapter.event_details(event))
-        item.setForeground(1, QBrush(QColor(TONE_COLORS.get(adapter.event_tone(event), TONE_COLORS["neutral"]))))
-        item.setForeground(0, QBrush(QColor("#8a8a8a")))
+        tones = theme().tones
+        item.setForeground(1, QBrush(QColor(tones.get(adapter.event_tone(event), tones["neutral"]))))
+        item.setForeground(0, QBrush(QColor(theme().muted)))
         self._items.append(item)
         if event.type_name == "CATEGORY_CREATED" and event.data.get("cluster") is not None:
             self._clusters[event.category_id] = int(event.data["cluster"])
+        if event.type_name == "CATEGORY_CREATED" and event.data.get("label") is not None and adapter.supervised:
+            self._classes[event.category_id] = int(event.data["label"])
         category = adapter.assignment(event)
         if category is not None:
             self._set_header_text(header, event.input_index, category)
@@ -133,12 +145,13 @@ class EventLogPanel(BasePanel):
     def _style(self, item: QTreeWidgetItem, future: bool) -> None:
         step = item.data(0, _ROLE_STEP)
         event = self._events[step - 1] if 0 < step <= len(self._events) else None
+        t = theme()
         if future:
-            color = _FUTURE
+            color = QColor(t.log_future)
         elif event is not None:
-            color = QColor(TONE_COLORS.get(self._adapter.event_tone(event), TONE_COLORS["neutral"]))
+            color = QColor(t.tones.get(self._adapter.event_tone(event), t.neutral_tone))
         else:
-            color = QColor("#cfcfcf")
+            color = QColor(t.log_text)
         item.setForeground(1, QBrush(color))
 
     def _move_to(self, position: int, force: bool = False) -> None:
@@ -162,7 +175,7 @@ class EventLogPanel(BasePanel):
         if 0 < position <= len(self._items):
             item = self._items[position - 1]
             for col in (0, 1):
-                item.setBackground(col, _CURRENT_BG)
+                item.setBackground(col, QBrush(qcolor(theme().log_current_bg)))
             font = QFont(item.font(1))
             font.setBold(True)
             item.setFont(1, font)

@@ -1,0 +1,98 @@
+// Architecture of ART Explorer: how a user action flows through the layers, and how the
+// algorithms are built (BaseART → SearchART → families; dual vigilance and ARTMAP as mixins) and how
+// the GUI's adapters are composed from catalog.yaml.
+// Render: dot -Tpng -Gdpi=150 scripts/architecture.dot -o docs/architecture.png
+digraph architecture {
+    graph [rankdir=TB, bgcolor="#0b0f14", fontname="Helvetica", fontcolor="#c9d6e3", fontsize=12,
+           nodesep=0.35, ranksep=0.42, pad=0.3, newrank=true, compound=true];
+    node  [shape=box, style="rounded,filled", fillcolor="#0f2a47", color="#2b5583", penwidth=1.2,
+           fontname="Helvetica", fontcolor="#d7e6f5", fontsize=12, margin="0.2,0.09"];
+    edge  [color="#8aa4bf", fontname="Helvetica", fontcolor="#8aa4bf", fontsize=10, arrowsize=0.7];
+
+    user [label="User action\nclick · key · drag · parameter or dataset edit", fillcolor="#2d2f36", color="#6b7280"];
+
+    subgraph cluster_gui {
+        label="gui  (PyQt6)"; labeljust=l; style="rounded,dashed"; color="#3b4a5c";
+        panels     [label="Panels · DatasetPlot · InspectorCard\nemit intents · render ExecutionView"];
+        controller [label="ApplicationController\nonly caller of the engine"];
+
+        subgraph cluster_adapters {
+            label="adapters: what an algorithm means to the GUI"; labeljust=l; style="rounded"; color="#2f7a5c";
+            fontcolor="#8fd1b4"; fontsize=11;
+            adapter  [label="AlgorithmAdapter\nparameters · event wording · geometry", fillcolor="#173a2f", color="#2f7a5c"];
+            sadapter [label="SearchARTAdapter\nshared search-cycle wording", fillcolor="#173a2f", color="#2f7a5c"];
+            vadapters [label="Fuzzy · Hypersphere · Gaussian\nadapters: formulas · geometry", fillcolor="#173a2f",
+                       color="#2f7a5c"];
+            modemixins [label="mode mixins\nDualVigilanceAdapterMixin · ARTMAPAdapterMixin", fillcolor="#3a2f17",
+                        color="#a2803a"];
+            catalog [label="catalog.yaml → load_catalog()\ntexts · parameter editors · defaults per family and mode",
+                     fillcolor="#2d2f36", color="#6b7280"];
+            adapters9 [label="ALGORITHMS: 3 families × 3 modes\n= mode mixin + family adapter + catalog texts",
+                       fillcolor="#173a2f", color="#2f7a5c"];
+        }
+    }
+
+    subgraph cluster_art {
+        label="art  (pure Python + numpy, no Qt)"; labeljust=r; style="rounded,dashed"; color="#3b4a5c";
+        engine  [label="ExecutionEngine\nalgorithm-agnostic driver"];
+        history [label="ExecutionHistory\nsnapshot per step"];
+
+        subgraph cluster_algorithms {
+            label="algorithms"; labeljust=l; style="rounded"; color="#2b5583"; fontcolor="#9dbbe0"; fontsize=11;
+            base   [label="BaseART  (interface)\none phase transition per step() · predict",
+                    fillcolor="#173a2f", color="#2f7a5c"];
+            search [label="SearchART\nchoice → selection → vigilance → reset / resonance → learning\n" +
+                          "owns the loop, state and snapshots; variants supply math hooks\n" +
+                          "_choices · _matches · _learn · _new_category · …"];
+            fuzzy  [label="FuzzyART\nboxes"];
+            hyper  [label="HypersphereART\ncircles"];
+            gauss  [label="GaussianART\nellipses"];
+            dvmixin [label="DualVigilanceMixin\nρ_lb · EXTENSION phase · clusters",
+                     fillcolor="#3a2f17", color="#a2803a"];
+            mapmixin [label="ARTMAPMixin\nclass check · match tracking · prediction",
+                      fillcolor="#3a2f17", color="#a2803a"];
+            dv     [label="variants.py:  dual_vigilance(Base) · artmap(Base)\n" +
+                          "extend() = mixin + family, parameters and state derived from the family's\n" +
+                          "DualVigilance{Fuzzy,Hypersphere,Gaussian}ART · {Fuzzy,Hypersphere,Gaussian}ARTMAP"];
+        }
+        core [label="art.core\nstateless math (weight updates, scaling)"];
+    }
+
+    // ---- request path (down)
+    user       -> panels;
+    panels     -> controller [label="  Qt signal"];
+    controller -> adapter    [label="ask", lhead=cluster_adapters];
+    controller -> engine     [label="  step · seek · add / move / remove_sample\n  (with class labels)"];
+    controller -> base       [label="  probe: evaluate · classify", style=dotted, lhead=cluster_algorithms];
+    engine     -> history    [label="record /\nrestore", dir=both];
+    engine     -> base       [label="  start_input · step"];
+    dv         -> core       [ltail=cluster_algorithms, label="  math"];
+
+    // ---- response path (up)
+    engine     -> base       [dir=back, label="  Event", color="#e0a458", fontcolor="#e0a458"];
+    controller -> engine     [dir=back, label="  Event", color="#e0a458", fontcolor="#e0a458"];
+    panels     -> controller [dir=back, label="  ExecutionView", color="#e0a458", fontcolor="#e0a458"];
+
+    // ---- inheritance (hollow arrow points at the base class)
+    edge [dir=back, arrowtail=onormal, arrowsize=0.9, color="#6f87a0"];
+    base   -> search;
+    search -> fuzzy;
+    search -> hyper;
+    search -> gauss;
+    fuzzy  -> dv;
+    hyper  -> dv;
+    gauss  -> dv;
+    dvmixin -> dv [color="#a2803a"];
+    mapmixin -> dv [color="#a2803a"];
+    adapter  -> sadapter;
+    sadapter -> vadapters;
+    vadapters -> adapters9;
+    modemixins -> adapters9 [color="#a2803a"];
+    edge [dir=forward, arrowhead=normal, arrowsize=0.7, style=dashed, color="#6b7280"];
+    catalog -> adapters9 [label="  builds"];
+
+    {rank=same; controller; adapter;}
+    {rank=same; engine; history;}
+    {rank=same; fuzzy; hyper; gauss; dvmixin; mapmixin;}
+    {rank=same; vadapters; modemixins; catalog;}
+}

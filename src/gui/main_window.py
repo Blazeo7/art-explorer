@@ -4,7 +4,7 @@ from typing import Optional
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QAction, QKeySequence
-from PyQt6.QtWidgets import QHBoxLayout, QMainWindow, QMessageBox, QSplitter, QWidget
+from PyQt6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QMessageBox, QSplitter, QWidget
 
 from gui.controllers.application_controller import ApplicationController
 from gui.dialogs.help_dialog import HelpDialog
@@ -13,7 +13,11 @@ from gui.panels.dataset_panel import DatasetPanel
 from gui.panels.event_log_panel import EventLogPanel
 from gui.panels.network_panel import NetworkPanel
 from gui.panels.parameter_panel import ParameterPanel
+from gui.theme import apply_theme
 from gui.visualization.dataset_plot import ADD, INSPECT, REMOVE
+from gui.visualization.palette import theme
+from gui.widgets.execution_bar import tool_button
+from gui.widgets.icons import refresh_icons, set_icon
 
 APP_NAME = "ART Explorer"
 
@@ -51,7 +55,7 @@ class MainWindow(QMainWindow):
         left.addWidget(self.network_panel)
         left.setStretchFactor(0, 0)
         left.setStretchFactor(1, 1)
-        left.setSizes([370, 500])
+        left.setSizes([400, 560])
 
         self.details_area = self.log_panel
 
@@ -67,7 +71,7 @@ class MainWindow(QMainWindow):
         main.addWidget(right)
         main.setStretchFactor(0, 0)
         main.setStretchFactor(1, 1)
-        main.setSizes([400, 1040])
+        main.setSizes([470, 970])
 
         central = QWidget()
         root = QHBoxLayout(central)
@@ -115,6 +119,20 @@ class MainWindow(QMainWindow):
         self.act_expand.setCheckable(True)
         plot.addAction(self.act_expand)
 
+        view_menu = bar.addMenu("&View")
+        self.act_light = self._action("&Light theme", lambda checked: self.set_theme("light" if checked else "dark"),
+                                      "T")
+        self.act_light.setCheckable(True)
+        self.act_light.setChecked(theme().name == "light")
+        view_menu.addAction(self.act_light)
+
+        # Theme switch in the menu bar's corner, always in reach
+        self.theme_btn = tool_button("sun", "", "theme", 18)
+        self.theme_btn.setObjectName("ThemeButton")
+        self.theme_btn.clicked.connect(self.act_light.trigger)
+        bar.setCornerWidget(self.theme_btn, Qt.Corner.TopRightCorner)
+        self._sync_theme_button()
+
         help_menu = bar.addMenu("&Help")
         help_menu.addAction(self._action("&How does it work?", self._show_help, "F1"))
         help_menu.addAction(self._action("&About", self._about))
@@ -124,6 +142,7 @@ class MainWindow(QMainWindow):
         pp, np_, dp, lp = self.parameter_panel, self.network_panel, self.dataset_panel, self.log_panel
 
         pp.algorithm_selected.connect(c.set_algorithm)
+        pp.mode_selected.connect(c.set_mode)
         pp.parameters_changed.connect(c.set_parameters)
         pp.help_requested.connect(self._show_help)
 
@@ -132,6 +151,7 @@ class MainWindow(QMainWindow):
         dp.dataset_loaded.connect(c.set_dataset)
         dp.clear_requested.connect(c.clear_dataset)
         dp.add_requested.connect(lambda x, y: c.add_point((x, y)))
+        dp.add_label_changed.connect(c.set_add_label)
         dp.remove_requested.connect(c.remove_point)
         dp.sample_selected.connect(c.select_sample)
         dp.category_selected.connect(c.select_category)
@@ -140,6 +160,8 @@ class MainWindow(QMainWindow):
         dp.replay_requested.connect(c.replay_sample)
         dp.decision_requested.connect(c.show_decision)
         dp.creation_requested.connect(c.show_category_creation)
+        dp.decide_now_requested.connect(c.decide_now)
+        dp.probe_requested.connect(lambda cid, point: dp.plot.show_probe(c.probe(cid, point)))
         dp.expanded_changed.connect(self._on_expanded)
         dp.unbounded_toggled.connect(c.set_unbounded)
         dp.region_view_changed.connect(c.set_region_view)
@@ -161,13 +183,34 @@ class MainWindow(QMainWindow):
 
     def _on_view(self, view: ExecutionView) -> None:
         self._view = view
-        for panel in (self.parameter_panel, self.network_panel, self.dataset_panel, self.log_panel):
+        for panel in self._panels():
             panel.update_view(view)
         self.act_play.setEnabled(view.can_play)
         self.act_step.setEnabled(view.can_step)
         self.act_end.setEnabled(view.can_step)
         self.act_back.setEnabled(view.can_back)
         self.act_start.setEnabled(view.can_reset)
+
+    def set_theme(self, name: str) -> None:
+        """Switch the colour theme live: restyle the chrome, repaint icons and plots, re-render the view."""
+        apply_theme(QApplication.instance(), name)
+        self.act_light.blockSignals(True)
+        self.act_light.setChecked(theme().name == "light")
+        self.act_light.blockSignals(False)
+        self._sync_theme_button()
+        refresh_icons(self)
+        for panel in self._panels():
+            panel.apply_theme()
+        if self._view is not None:
+            self._on_view(self._view)
+
+    def _sync_theme_button(self) -> None:
+        light = theme().name == "light"
+        set_icon(self.theme_btn, "moon" if light else "sun", "theme")
+        self.theme_btn.setToolTip("Switch to the dark theme (T)" if light else "Switch to the light theme (T)")
+
+    def _panels(self):
+        return self.parameter_panel, self.network_panel, self.dataset_panel, self.log_panel
 
     def _on_expanded(self, expanded: bool) -> None:
         """Enlarged plot: the dataset panel takes the whole right column (the event log is hidden)."""

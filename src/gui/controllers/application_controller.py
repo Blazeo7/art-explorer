@@ -9,12 +9,30 @@ from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 from art.algorithms.base import BaseART
 from art.execution import Event, ExecutionEngine, ExecutionStatus
 from gui.algorithms import ALGORITHMS, AlgorithmAdapter
-from gui.models import CategoryView, Dataset, ExecutionView, InputRecord
+from gui.models import CategoryView, Dataset, ExecutionView, InputRecord, Probe
 
 _ERRORS = (ValueError, RuntimeError, TypeError, IndexError)
 REGION_RESOLUTION = 160  # region map is REGION_RESOLUTION² samples of the visible area, at any zoom
 UNIT_RECT = (0.0, 1.0, 0.0, 1.0)  # x0, x1, y0, y1
 _FAST_TICK_BUDGET = 0.015  # seconds of stepping per timer tick at maximum speed
+
+
+def carry_values(source: AlgorithmAdapter, values: Mapping[str, Any], target: AlgorithmAdapter) -> Dict[str, Any]:
+    """Editor values for `target` that keep what `source` shares with it.
+
+    A lower vigilance the source does not have starts at the same ratio to ρ as in
+    the target's defaults (e.g. ρ_lb/ρ_ub = 0.8/0.9), so it stays below ρ. ARTMAP's
+    baseline vigilance means something else than ρ, so it is not carried in or out.
+    """
+    defaults = target.default_values()
+    result = {k: values[k] for k in defaults if k in values}
+    if source.supervised != target.supervised:
+        result.pop("rho", None)
+        values = {k: v for k, v in values.items() if k != "rho"}
+    if "rho_lb" in defaults and "rho_lb" not in values and "rho" in values and defaults.get("rho"):
+        spec = next(p for p in target.parameters if p.key == "rho_lb")
+        result["rho_lb"] = round(float(values["rho"]) * defaults["rho_lb"] / defaults["rho"], spec.decimals)
+    return target.normalize_values({**defaults, **result})
 
 
 class ApplicationController(QObject):
@@ -43,6 +61,7 @@ class ApplicationController(QObject):
         self._events: List[Event] = []
         self._records: Dict[int, InputRecord] = {}
         self._selected_sample: Optional[int] = None
+        self._add_label: Optional[int] = None  # class given to points added by clicking
         self._selected_category: Optional[int] = None
         self._show_regions = False
         self._region_view: Tuple[float, float, float, float] = UNIT_RECT
@@ -70,8 +89,23 @@ class ApplicationController(QObject):
         self._parameters = adapter.build_parameters(self._values, unbounded=self._unbounded)
         self._selected_category = None
         self._rebuild(target_inputs=self._engine.inputs_completed)
-        self.notice.emit(f"Switched to {adapter.name}")
+        if adapter.supervised and self._dataset.n_samples and not self._dataset.has_labels:
+            self.notice.emit(f"{adapter.name} learns from classes, but these points have none: they are only "
+                             "classified. Generate a dataset or add points with a class.")
+        else:
+            self.notice.emit(f"Switched to {adapter.name}")
         self._emit_view()
+
+    def set_mode(self, mode: str) -> None:
+        """Switch to the same algorithm family in another mode (art, dual_vigilance, artmap),
+        keeping shared parameter values."""
+        target = next((a for a in self._adapters.values()
+                       if a.family_key == self._adapter.family_key and a.mode == mode), None)
+        if target is None or target is self._adapter:
+            return
+        values = carry_values(self._adapter, self._values, target)
+        self.set_algorithm(target.key)
+        self.set_parameters(values)
 
     def set_parameters(self, values: Mapping[str, Any]) -> bool:
         merged = self._adapter.normalize_values({**self._values, **values})
@@ -141,13 +175,20 @@ class ApplicationController(QObject):
         self.set_dataset(Dataset.empty(self._dataset.n_dims if self._dataset.n_dims <= 2 else 2))
         self.notice.emit("Canvas cleared. Click on the plot to add points.")
 
-    def add_point(self, coordinates: Sequence[float]) -> None:
+    def set_add_label(self, label: Optional[int]) -> None:
+        """Class of the points added by clicking (None = unlabeled test points)."""
+        self._add_label = None if label is None or label < 0 else int(label)
+        self._emit_view()
+
+    def add_point(self, coordinates: Sequence[float], label: Any = "current") -> None:
+        """Append a point; `label` defaults to the class chosen with set_add_label()."""
         point = np.asarray(coordinates, dtype=float)
         if not self._unbounded:
             point = np.clip(point, 0.0, 1.0)
+        label = self._add_label if label == "current" else label
         try:
-            dataset = self._dataset.with_point(point)
-            index = self._engine.add_sample(point)
+            dataset = self._dataset.with_point(point, label)
+            index = self._engine.add_sample(point, label)
         except _ERRORS as exc:
             self._fail(str(exc))
             return
@@ -269,6 +310,51 @@ class ApplicationController(QObject):
         self._selected_sample = index
         self._emit_view()
 
+    def decide_now(self, index: int) -> None:
+        """Present a waiting sample next (ahead of the others) and go to the step that decides it."""
+        if self._is_decided(index) or index in self._records:
+            self.show_decision(index)
+            return
+        if not 0 <= index < self._dataset.n_samples:
+            return
+        self._timer.stop()
+        self._advance_until(lambda: self._algorithm.is_finished())  # finish the point being processed
+        target = self._engine.inputs_completed
+        if index != target:
+            try:
+                self._engine.move_sample(index, target)
+            except _ERRORS as exc:
+                self._fail(str(exc))
+                return
+            self._dataset = self._dataset.with_moved(index, target)
+            self._resync()
+            self.notice.emit(f"Point #{index + 1} is presented now; it becomes point #{target + 1}")
+        self.show_decision(target)
+
+    def probe(self, category_id: int, point: Sequence[float]) -> Optional[Probe]:
+        """Choice and match of a category for a location (no learning), or None if unavailable."""
+        x = np.asarray(point, dtype=float)
+        if x.size != self._dataset.n_dims or not 0 <= category_id < len(self._algorithm.categories):
+            return None
+        if not self._unbounded:
+            x = np.clip(x, 0.0, 1.0)
+        try:
+            choices, matches = self._algorithm.evaluate(x[None, :])
+        except (NotImplementedError, *_ERRORS):
+            return None
+        choices, matches = choices[0], matches[0]
+        return Probe(
+            category_id=category_id,
+            point=tuple(float(v) for v in x),
+            choice=float(choices[category_id]),
+            match=float(matches[category_id]),
+            rank=1 + int(np.sum(choices > choices[category_id])),
+            n_categories=len(choices),
+            vigilance=float(self._parameters.rho),
+            lower_vigilance=getattr(self._parameters, "rho_lb", None),
+            label=self._algorithm.categories[category_id].label,
+        )
+
     def show_category_creation(self, category_id: int) -> None:
         """Go to the step that created the category."""
         step = next((e.step for e in self._events
@@ -295,7 +381,7 @@ class ApplicationController(QObject):
         algorithm = self._adapter.create()
         algorithm.initialize(self._parameters)
         engine = ExecutionEngine(algorithm)
-        engine.start(self._dataset.data)
+        engine.start(self._dataset.data, labels=[None if y < 0 else int(y) for y in self._dataset.labels])
         self._algorithm, self._engine = algorithm, engine
         self._resync()
         if target_inputs > 0:
@@ -385,10 +471,11 @@ class ApplicationController(QObject):
         return x0, x1, y0, y1
 
     def _regions(self, categories: Tuple[CategoryView, ...]):
-        """(labels, rect): category id per grid cell over `rect`, or (None, None)."""
+        """(labels, learns, rect): category id per grid cell over `rect`, whether that category would
+        learn there (False: the point only passes the lower vigilance), or (None, None, None)."""
         rect = self._region_rect()
         if not self._show_regions or self._dataset.n_dims != 2 or not categories or rect is None:
-            return None, None
+            return None, None, None
         key = (self._adapter.key, repr(self._parameters), rect, b"".join(c.weight.tobytes() for c in categories))
         if self._region_cache[0] == key:
             return self._region_cache[1]
@@ -396,11 +483,15 @@ class ApplicationController(QObject):
         cells = (np.arange(REGION_RESOLUTION) + 0.5) / REGION_RESOLUTION
         gx, gy = np.meshgrid(x0 + cells * (x1 - x0), y0 + cells * (y1 - y0), indexing="ij")
         grid = np.column_stack([gx.ravel(), gy.ravel()])
+        shape = (REGION_RESOLUTION, REGION_RESOLUTION)
         try:
-            labels = self._algorithm.predict(grid).reshape(REGION_RESOLUTION, REGION_RESOLUTION)
+            winners, match = self._algorithm.classify(grid)
         except NotImplementedError:
-            labels = None
-        result = (labels, rect if labels is not None else None)
+            result = (None, None, None)
+        else:
+            with np.errstate(invalid="ignore"):
+                learns = match >= self._parameters.rho
+            result = (winners.reshape(shape), learns.reshape(shape), rect)
         self._region_cache = (key, result)
         return result
 
@@ -417,16 +508,19 @@ class ApplicationController(QObject):
         for cid in assignments.values():
             counts[cid] = counts.get(cid, 0) + 1
 
-        categories = tuple(
-            CategoryView(
+        def category_view(c) -> CategoryView:
+            weight = np.asarray(c.weight, dtype=float)
+            return CategoryView(
                 id=int(c.id),
-                weight=np.asarray(c.weight, dtype=float),
+                weight=weight,
                 n_points=counts.get(int(c.id), 0),
-                shape=adapter.category_shape(np.asarray(c.weight, dtype=float), n_dims, self._parameters),
+                shape=adapter.category_shape(weight, n_dims, self._parameters),
                 cluster=getattr(c, "cluster", None),
+                reach=adapter.reach_shape(weight, n_dims, self._parameters),
+                label=getattr(c, "label", None),
             )
-            for c in self._algorithm.categories
-        )
+
+        categories = tuple(category_view(c) for c in self._algorithm.categories)
 
         last = self._events[position - 1] if position > 0 else None
         current = last.input_index if last is not None else None
@@ -446,7 +540,7 @@ class ApplicationController(QObject):
         if selected_category is not None and all(c.id != selected_category for c in categories):
             selected_category = None
 
-        regions, region_rect = self._regions(categories)
+        regions, region_learns, region_rect = self._regions(categories)
         return ExecutionView(
             algorithm=adapter,
             dataset=ds,
@@ -467,6 +561,7 @@ class ApplicationController(QObject):
             input_vector=input_vector,
             input_labels=tuple(adapter.input_labels(n_dims, self._parameters)),
             regions=regions,
+            region_learns=region_learns,
             region_rect=region_rect,
             unbounded=self._unbounded,
             show_regions=self._show_regions,
@@ -475,6 +570,9 @@ class ApplicationController(QObject):
             selected_events=selected_events,
             selected_category=selected_category,
             cluster_of={c.id: c.cluster for c in categories if c.cluster is not None},
+            class_of={c.id: c.label for c in categories if c.label is not None} if adapter.supervised else {},
+            supervised=adapter.supervised,
+            add_label=self._add_label,
             running=running,
             can_play=has_work,
             can_step=has_work,

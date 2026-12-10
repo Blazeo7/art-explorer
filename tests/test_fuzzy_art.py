@@ -1,12 +1,7 @@
 import numpy as np
 import pytest
 
-from art.algorithms.fuzzy_art import (
-    FuzzyART,
-    FuzzyARTEventType as T,
-    FuzzyARTParameters,
-    FuzzyARTPhase,
-)
+from art.algorithms import FuzzyART, FuzzyARTParameters, SearchEventType as T, SearchPhase
 
 
 def run_input(alg, x):
@@ -58,7 +53,7 @@ class TestLifecycle:
 
     def test_initial_state_is_finished(self, alg):
         assert alg.is_finished()
-        assert alg.phase == FuzzyARTPhase.IDLE.value
+        assert alg.phase == SearchPhase.IDLE.value
 
     def test_step_without_input_raises(self, alg):
         with pytest.raises(RuntimeError):
@@ -258,3 +253,20 @@ def test_sigmoid_logit_roundtrip():
     x = np.array([-50.0, -1.0, 0.0, 2.5, 40.0])
     np.testing.assert_allclose(logit(sigmoid(x, 1.0, 4.0), 1.0, 4.0), x, rtol=1e-6, atol=1e-9)
     assert np.all((sigmoid(np.array([-1e6, 1e6])) >= 0) & (sigmoid(np.array([-1e6, 1e6])) <= 1))
+
+
+def test_classify_and_evaluate_agree_with_predict():
+    alg = FuzzyART(FuzzyARTParameters(rho=0.8))
+    for x in ([0.2, 0.2], [0.25, 0.22], [0.9, 0.8]):
+        alg.start_input(x)
+        while not alg.is_finished():
+            alg.step()
+    probe = np.random.default_rng(0).uniform(size=(50, 2))
+    winners, match = alg.classify(probe)
+    choices, matches = alg.evaluate(probe)
+    assert winners.tolist() == alg.predict(probe).tolist()
+    assert choices.shape == matches.shape == (50, len(alg.categories))
+    accepted = winners >= 0
+    assert np.allclose(match[accepted], matches[accepted, winners[accepted]])
+    assert np.all(match[accepted] >= 0.8) and np.all(np.isnan(match[~accepted]))
+    assert FuzzyART(FuzzyARTParameters()).evaluate([[0.5, 0.5]])[0].shape == (1, 0)

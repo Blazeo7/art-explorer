@@ -28,3 +28,6 @@ class BasePanel(QFrame):
 
     def add_header_widget(self, widget: QWidget) -> None:
         self.header.addWidget(widget)
+
+    def apply_theme(self) -> None:
+        """Called after the colour theme changed, before the next `update_view`; custom-painted panels repaint."""

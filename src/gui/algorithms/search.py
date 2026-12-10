@@ -1,11 +1,11 @@
 """Shared adapter for ART variants built on the classic search cycle.
 
-Fuzzy ART and Hypersphere ART both emit the same event types
+Every `art.algorithms.SearchART` variant emits the same event types
 (CHOICE_CALCULATED → CATEGORY_SELECTED → VIGILANCE_TESTED →
 CATEGORY_REJECTED … | RESONANCE → WEIGHTS_UPDATED, or CATEGORY_CREATED), so
-they share the plain-language explanations defined here. Subclasses set
-`region_noun` ("box", "circle", ...) and provide creation, parameters,
-geometry and the formula tooltips.
+they share the plain-language explanations defined here. The family adapters
+add geometry and the formula tooltips; the catalog sets `region_noun` ("box",
+"circle", ...) and the texts.
 """
 
 from __future__ import annotations
@@ -50,7 +50,6 @@ def fmt_vector(values, limit: int = 8) -> str:
 class SearchARTAdapter(AlgorithmAdapter):
     """Event semantics common to every ART variant using choice / vigilance / reset search."""
 
-    region_noun = "region"
     phases = SEARCH_PHASES
 
     def assignment(self, event: Event) -> Optional[int]:

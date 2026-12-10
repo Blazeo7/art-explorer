@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import math
 from functools import lru_cache
 from typing import Callable, Dict
 
 from PyQt6.QtCore import QPointF, QRectF, Qt
 from PyQt6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
+from PyQt6.QtWidgets import QAbstractButton, QWidget
 
-_DISABLED = "#555555"
+from gui.visualization.palette import theme
+
 _Painter = Callable[[QPainter, QColor], None]
 
 
@@ -202,12 +205,100 @@ def _unbounded(p, c):
     p.drawPath(path)
 
 
+def _box(p, c):
+    fill = QColor(c)
+    fill.setAlpha(70)
+    p.setPen(QPen(c, 2))
+    p.setBrush(fill)
+    p.drawRoundedRect(QRectF(4.5, 6, 15, 12), 1.5, 1.5)
+
+
+def _circle(p, c):
+    fill = QColor(c)
+    fill.setAlpha(70)
+    p.setPen(QPen(c, 2))
+    p.setBrush(fill)
+    p.drawEllipse(QRectF(4.5, 4.5, 15, 15))
+
+
+def _gaussian(p, c):
+    fill = QColor(c)
+    fill.setAlpha(70)
+    path = QPainterPath()
+    path.moveTo(2.5, 19)
+    path.cubicTo(8, 19, 8.5, 5, 12, 5)
+    path.cubicTo(15.5, 5, 16, 19, 21.5, 19)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(fill)
+    p.drawPath(path)
+    _stroke(p, c, 2)
+    p.drawPath(path)
+
+
+def _sun(p, c):
+    _fill(p, c)
+    p.drawEllipse(QRectF(7.5, 7.5, 9, 9))
+    _stroke(p, c, 2)
+    for i in range(8):
+        a = i * math.pi / 4
+        dx, dy = math.cos(a), math.sin(a)
+        p.drawLine(QPointF(12 + 7 * dx, 12 + 7 * dy), QPointF(12 + 9.5 * dx, 12 + 9.5 * dy))
+
+
+def _moon(p, c):
+    path = QPainterPath()
+    path.addEllipse(QRectF(4, 4, 16, 16))
+    bite = QPainterPath()
+    bite.addEllipse(QRectF(9, 1.5, 14, 14))
+    _fill(p, c)
+    p.drawPath(path.subtracted(bite))
+
+
+def _bolt(p, c):
+    _fill(p, c)
+    _poly(p, (13.5, 2), (5, 13.5), (11, 13.5), (9.5, 22), (19, 9.5), (12.8, 9.5))
+
+
+def _target(p, c):
+    _stroke(p, c, 2)
+    p.drawEllipse(QRectF(3.5, 3.5, 17, 17))
+    p.drawEllipse(QRectF(8, 8, 8, 8))
+    _fill(p, c)
+    p.drawEllipse(QRectF(10.6, 10.6, 2.8, 2.8))
+
+
+def _dots(p, c):
+    _fill(p, c)
+    for x, y, r in ((7, 8, 2.6), (15.5, 6.5, 2.2), (11, 15, 2.8), (18, 15.5, 2.3), (5.5, 17.5, 1.8)):
+        p.drawEllipse(QPointF(x, y), r, r)
+
+
+def _chain(p, c):
+    fill = QColor(c)
+    fill.setAlpha(60)
+    p.setPen(QPen(c, 2))
+    p.setBrush(fill)
+    p.drawEllipse(QRectF(2.5, 7, 10, 10))
+    p.drawEllipse(QRectF(11.5, 7, 10, 10))
+
+
+def _tag(p, c):
+    fill = QColor(c)
+    fill.setAlpha(70)
+    p.setPen(QPen(c, 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+    p.setBrush(fill)
+    _poly(p, (3.5, 4.5), (12, 4.5), (20.5, 13), (12.5, 21), (3.5, 12.5))
+    _fill(p, c)
+    p.drawEllipse(QPointF(8, 9), 1.7, 1.7)
+
+
 _PAINTERS: Dict[str, _Painter] = {
     "play": _play, "pause": _pause, "step_forward": _step_forward, "step_back": _step_back,
     "to_end": _to_end, "to_start": _to_start, "pointer": _pointer, "add": _add, "remove": _remove,
     "folder": _folder, "sparkle": _sparkle, "trash": _trash, "regions": _regions, "fit": _fit,
     "help": _help, "restore": _restore, "expand": _expand, "collapse": _collapse, "close": _close,
-    "unbounded": _unbounded,
+    "unbounded": _unbounded, "box": _box, "circle": _circle, "gaussian": _gaussian, "sun": _sun,
+    "moon": _moon, "bolt": _bolt, "target": _target, "dots": _dots, "chain": _chain, "tag": _tag,
 }
 
 
@@ -225,9 +316,31 @@ def _pixmap(name: str, color: str, size: int) -> QPixmap:
 
 
 @lru_cache(maxsize=None)
-def icon(name: str, color: str = "#e6e6e6", size: int = 24) -> QIcon:
-    """Icon `name` in `color`, with a grey variant for the disabled state."""
+def _icon(name: str, color: str, disabled: str, size: int) -> QIcon:
     result = QIcon()
     result.addPixmap(_pixmap(name, color, size), QIcon.Mode.Normal)
-    result.addPixmap(_pixmap(name, _DISABLED, size), QIcon.Mode.Disabled)
+    result.addPixmap(_pixmap(name, disabled, size), QIcon.Mode.Disabled)
     return result
+
+
+def icon(name: str, role: str = "default", size: int = 24) -> QIcon:
+    """Icon `name` in the active theme's colour for `role`, with a grey variant for the disabled state."""
+    t = theme()
+    return _icon(name, t.icon(role), t.icon("disabled"), size)
+
+
+_ICON_PROPERTY = "themedIcon"
+
+
+def set_icon(button: QAbstractButton, name: str, role: str = "default") -> None:
+    """Give `button` a themed icon that `refresh_icons` repaints when the theme changes."""
+    button.setProperty(_ICON_PROPERTY, (name, role))
+    button.setIcon(icon(name, role))
+
+
+def refresh_icons(root: QWidget) -> None:
+    """Repaint every icon set with `set_icon` below `root` in the active theme's colours."""
+    for button in root.findChildren(QAbstractButton):
+        spec = button.property(_ICON_PROPERTY)
+        if spec:
+            button.setIcon(icon(*spec))

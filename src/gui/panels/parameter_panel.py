@@ -1,15 +1,15 @@
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+import math
+from typing import Any, Dict, List, Optional
 
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QAbstractSpinBox,
-    QCheckBox,
-    QComboBox,
     QDoubleSpinBox,
     QFrame,
     QGridLayout,
+    QHBoxLayout,
     QLabel,
     QScrollArea,
     QSlider,
@@ -20,33 +20,67 @@ from PyQt6.QtWidgets import (
 from gui.algorithms.base import AlgorithmAdapter, ParameterSpec
 from gui.models import ExecutionView
 from gui.panels.base_panel import BasePanel
+from gui.widgets.controls import SegmentedControl, ToggleSwitch
 from gui.widgets.execution_bar import tool_button
+
+_LOG_TICKS_PER_DECADE = 100
+
+def _tip(spec: ParameterSpec) -> str:
+    title = f"<b>{spec.label}</b>" + (f" &nbsp;{spec.symbol}" if spec.symbol else "")
+    return f"{title}<br>{spec.hint}" if spec.hint else title
 
 
 class _FloatEditor:
-    """Spin box (and optional slider) for one float parameter."""
+    """Value box and optional slider for one float parameter.
+
+    A linear slider has one tick per last decimal; a logarithmic one (`spec.log`)
+    has _LOG_TICKS_PER_DECADE ticks per power of ten.
+    """
 
     def __init__(self, spec: ParameterSpec, on_commit) -> None:
         self.spec = spec
         self._scale = 10 ** spec.decimals
+        if spec.log:
+            self._log_min = math.log10(spec.minimum)
+            self._log_max = math.log10(spec.maximum)
         self.spin = QDoubleSpinBox()
+        self.spin.setObjectName("ValueBox")
         self.spin.setDecimals(spec.decimals)
         self.spin.setRange(spec.minimum, spec.maximum)
         self.spin.setSingleStep(spec.step)
         self.spin.setKeyboardTracking(False)
-        self.spin.setFixedWidth(84)
-        if not spec.slider:
+        # (no visible arrows: the theme gives them zero width; NoButtons would collapse the field under QSS)
+        self.spin.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.spin.setFixedWidth(76)
+        self.spin.setToolTip(_tip(spec) + "<br><i>Scroll or type to change.</i>")
+        if not spec.slider or spec.log:
             self.spin.setStepType(QAbstractSpinBox.StepType.AdaptiveDecimalStepType)
         if spec.special_text:
             self.spin.setSpecialValueText(spec.special_text)
         self.slider: Optional[QSlider] = None
         if spec.slider:
             self.slider = QSlider(Qt.Orientation.Horizontal)
-            self.slider.setRange(round(spec.minimum * self._scale), round(spec.maximum * self._scale))
-            self.slider.setTracking(False)  # commit on release; the spin box follows live
-            self.slider.sliderMoved.connect(lambda v: self._show(v / self._scale))
-            self.slider.valueChanged.connect(lambda v: self._commit(v / self._scale, on_commit))
+            self.slider.setRange(self._to_tick(spec.minimum), self._to_tick(spec.maximum))
+            self.slider.setTracking(False)  # commit on release; the value box follows live
+            self.slider.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            self.slider.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.slider.setToolTip(_tip(spec) + ("<br><i>Logarithmic scale.</i>" if spec.log else ""))
+            self.slider.sliderMoved.connect(lambda t: self._show(self._from_tick(t)))
+            self.slider.valueChanged.connect(lambda t: self._commit(self._from_tick(t), on_commit))
         self.spin.valueChanged.connect(lambda v: self._commit(v, on_commit))
+
+    def _to_tick(self, value: float) -> int:
+        if not self.spec.log:
+            return round(value * self._scale)
+        value = min(max(value, self.spec.minimum), self.spec.maximum)
+        return round((math.log10(value) - self._log_min) * _LOG_TICKS_PER_DECADE)
+
+    def _from_tick(self, tick: int) -> float:
+        if not self.spec.log:
+            return tick / self._scale
+        value = 10 ** (self._log_min + tick / _LOG_TICKS_PER_DECADE)
+        digits = 1 - math.floor(math.log10(value))  # two significant digits: 0.00031, 0.42, 7.5, 120
+        return float(round(value, min(digits, self.spec.decimals)))
 
     def _show(self, value: float) -> None:
         self.spin.blockSignals(True)
@@ -64,8 +98,27 @@ class _FloatEditor:
         self._show(float(value))
         if self.slider is not None:
             self.slider.blockSignals(True)
-            self.slider.setValue(round(float(value) * self._scale))
+            self.slider.setValue(self._to_tick(float(value)))
             self.slider.blockSignals(False)
+
+
+def _name_label(spec: ParameterSpec) -> QWidget:
+    """Symbol badge plus parameter name; the explanation is the tooltip."""
+    box = QWidget()
+    row = QHBoxLayout(box)
+    row.setContentsMargins(0, 0, 0, 0)
+    row.setSpacing(7)
+    if spec.symbol:
+        symbol = QLabel(spec.symbol)
+        symbol.setObjectName("SymbolBadge")
+        symbol.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        symbol.setMinimumWidth(26)
+        row.addWidget(symbol)
+    name = QLabel(spec.label)
+    name.setObjectName("ParamName")
+    row.addWidget(name, 1)
+    box.setToolTip(_tip(spec))
+    return box
 
 
 class ParameterForm(QWidget):
@@ -78,7 +131,6 @@ class ParameterForm(QWidget):
         self._outer = QVBoxLayout(self)
         self._outer.setContentsMargins(0, 0, 0, 0)
         self._container: Optional[QWidget] = None
-        self._grid: Optional[QGridLayout] = None
         self._editors: Dict[str, Any] = {}
         self._adapter: Optional[AlgorithmAdapter] = None
         self._unbounded = False
@@ -94,47 +146,42 @@ class ParameterForm(QWidget):
             self._outer.removeWidget(self._container)
             self._container.deleteLater()
         self._container = QWidget()
-        self._grid = QGridLayout(self._container)
-        self._grid.setContentsMargins(0, 0, 0, 0)
-        self._grid.setHorizontalSpacing(8)
-        self._grid.setVerticalSpacing(2)
+        grid = QGridLayout(self._container)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setHorizontalSpacing(8)
+        grid.setVerticalSpacing(0)
         self._outer.addWidget(self._container)
         self._editors.clear()
         row = 0
         for spec in adapter.parameters:
             if spec.unbounded_only and not unbounded:
                 continue
+            if row:
+                grid.setRowMinimumHeight(row, 10)
+                row += 1
+            grid.addWidget(_name_label(spec), row, 0)
             if spec.kind == "bool":
-                box = QCheckBox(spec.label)
-                box.setToolTip(spec.hint)
-                box.toggled.connect(self._emit)
-                self._grid.addWidget(box, row, 0, 1, 3)
-                self._editors[spec.key] = box
+                switch = ToggleSwitch()
+                switch.setToolTip(_tip(spec))
+                switch.toggled.connect(self._emit)
+                grid.addWidget(switch, row, 1, Qt.AlignmentFlag.AlignRight)
+                self._editors[spec.key] = switch
                 row += 1
-            else:
-                editor = _FloatEditor(spec, self._emit)
-                name = QLabel(f"<b>{spec.symbol}</b>&nbsp;&nbsp;{spec.label}" if spec.symbol else spec.label)
-                name.setToolTip(spec.hint)
-                self._grid.addWidget(name, row, 0)
-                if editor.slider is not None:
-                    self._grid.addWidget(editor.slider, row, 1)
-                self._grid.addWidget(editor.spin, row, 2)
-                self._editors[spec.key] = editor
+                continue
+            editor = _FloatEditor(spec, self._emit)
+            grid.addWidget(editor.spin, row, 1, Qt.AlignmentFlag.AlignRight)
+            row += 1
+            if editor.slider is not None:
+                grid.addWidget(editor.slider, row, 0, 1, 2)
                 row += 1
-            hint = QLabel(spec.hint)
-            hint.setObjectName("Hint")
-            hint.setWordWrap(True)
-            self._grid.addWidget(hint, row, 0, 1, 3)
-            row += 1
-            self._grid.setRowMinimumHeight(row, 6)
-            row += 1
-        self._grid.setColumnStretch(1, 1)
+            self._editors[spec.key] = editor
+        grid.setColumnStretch(0, 1)
         self.set_values(adapter.default_values())
 
     def values(self) -> Dict[str, Any]:
         result: Dict[str, Any] = {}
         for key, editor in self._editors.items():
-            result[key] = editor.isChecked() if isinstance(editor, QCheckBox) else editor.value()
+            result[key] = editor.isChecked() if isinstance(editor, ToggleSwitch) else editor.value()
         return result
 
     def set_values(self, values: Dict[str, Any]) -> None:
@@ -142,7 +189,7 @@ class ParameterForm(QWidget):
             editor = self._editors.get(key)
             if editor is None:
                 continue
-            if isinstance(editor, QCheckBox):
+            if isinstance(editor, ToggleSwitch):
                 editor.blockSignals(True)
                 editor.setChecked(bool(value))
                 editor.blockSignals(False)
@@ -154,37 +201,48 @@ class ParameterForm(QWidget):
 
 
 class ParameterPanel(BasePanel):
-    """Algorithm selector and its parameters. Changes apply immediately."""
+    """Family tabs, the mode selector (ART | Dual | ARTMAP) and the parameters. Changes apply immediately."""
 
     algorithm_selected = pyqtSignal(str)
+    mode_selected = pyqtSignal(str)
     parameters_changed = pyqtSignal(dict)
     help_requested = pyqtSignal()
 
     def __init__(self, algorithms, parent=None) -> None:
         super().__init__("Algorithm", parent)
         self._adapter: Optional[AlgorithmAdapter] = None
+        self._algorithms: List[AlgorithmAdapter] = list(algorithms)
 
-        self.help_btn = tool_button("help", "How does this algorithm work? (F1)", "#8ab4f8", 20)
-        self.defaults_btn = tool_button("restore", "Restore default parameters", "#bdbdbd", 18)
+        self.help_btn = tool_button("help", "How does this algorithm work? (F1)", "accent", 20)
+        self.defaults_btn = tool_button("restore", "Restore default parameters", "neutral", 18)
         self.add_header_widget(self.defaults_btn)
         self.add_header_widget(self.help_btn)
 
-        self.combo = QComboBox()
-        for adapter in algorithms:
-            self.combo.addItem(adapter.name, adapter.key)
-        self.combo.setToolTip("ART variant to run" if self.combo.count() > 1 else "More ART variants will appear here")
-        self.body.addWidget(self.combo)
+        families: Dict[str, AlgorithmAdapter] = {}  # family → its plain variant (it describes the tab)
+        for adapter in self._algorithms:
+            if adapter.mode == "art" or adapter.family not in families:
+                families[adapter.family] = adapter
+        segments = [
+            (family, family.removesuffix(" ART"), adapter.icon or None, f"<b>{family}</b><br>{adapter.summary}")
+            for family, adapter in families.items()
+        ]
+        self.tabs = SegmentedControl(segments)
+        self.body.addWidget(self.tabs)
 
-        self.summary = QLabel("")
-        self.summary.setObjectName("Hint")
-        self.summary.setWordWrap(True)
-        self.body.addWidget(self.summary)
-        self.body.addSpacing(4)
+        modes = {}
+        for adapter in self._algorithms:
+            spec = adapter.mode_spec
+            if spec is not None:
+                modes.setdefault(adapter.mode, (adapter.mode, spec.label, spec.icon or None, spec.tooltip))
+        self.modes = SegmentedControl(list(modes.values()))
+        self.body.addWidget(self.modes)
+        self.body.addSpacing(2)
 
         self.form = ParameterForm()
         holder = QWidget()
+        holder.setObjectName("FormHolder")
         holder_layout = QVBoxLayout(holder)
-        holder_layout.setContentsMargins(0, 0, 4, 0)
+        holder_layout.setContentsMargins(2, 4, 8, 4)
         holder_layout.addWidget(self.form)
         holder_layout.addStretch(1)
         scroll = QScrollArea()
@@ -192,10 +250,11 @@ class ParameterPanel(BasePanel):
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
+        scroll.setObjectName("FormScroll")
         self.body.addWidget(scroll, 1)
 
-        self.combo.currentIndexChanged.connect(lambda _i: self.algorithm_selected.emit(self.combo.currentData()))
+        self.tabs.changed.connect(self._on_family)
+        self.modes.changed.connect(self.mode_selected)
         self.form.values_changed.connect(self.parameters_changed)
         self.defaults_btn.clicked.connect(self._restore_defaults)
         self.help_btn.clicked.connect(self.help_requested)
@@ -204,14 +263,21 @@ class ParameterPanel(BasePanel):
         adapter = view.algorithm
         if adapter is not self._adapter:
             self._adapter = adapter
-            self.combo.blockSignals(True)
-            self.combo.setCurrentIndex(max(0, self.combo.findData(adapter.key)))
-            self.combo.blockSignals(False)
-            self.summary.setText(adapter.summary)
+            self.tabs.set_current(adapter.family)
+            self.modes.set_current(adapter.mode)
+            available = {a.mode for a in self._algorithms if a.family == adapter.family}
+            for mode, button in self.modes.buttons.items():
+                button.setEnabled(mode in available)
         self.form.set_adapter(adapter, view.unbounded)
         shown = {k: v for k, v in view.parameter_values.items() if k in self.form.values()}
         if self.form.values() != shown:
             self.form.set_values(shown)
+
+    def _on_family(self, family: str) -> None:
+        mode = self._adapter.mode if self._adapter is not None else "art"
+        candidates = [a for a in self._algorithms if a.family == family]
+        target = next((a for a in candidates if a.mode == mode), candidates[0])
+        self.algorithm_selected.emit(target.key)
 
     def _restore_defaults(self) -> None:
         if self._adapter is not None:
